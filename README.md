@@ -96,7 +96,7 @@ Cursor and other MCP clients take the same `command`, `args` and `env`.
 ### Agent mailboxes
 - `create_mailbox`, `list_mailboxes`
 - `read_mailbox_messages`, `search_mailbox`, `list_mailbox_threads`
-- `reply_to_message`
+- `reply_to_message`, `reply_to_thread`, `send_mailbox_message`
 
 ## Security
 

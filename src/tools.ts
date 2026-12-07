@@ -51,6 +51,18 @@ const id = (what: string) => ({ id: z.string().describe(`${what} UUID`) });
 
 const mailboxId = z.string().describe("UUID of the agent mailbox");
 
+// Sent in the JSON body. Scoped to the mailbox, so it never matches a
+// send_email idempotency_key.
+const mailboxIdempotencyKey = z
+  .string()
+  .optional()
+  .describe(
+    "Makes a retry safe: calling again with the same key and the same message (for example after a timeout) " +
+      "sends nothing new and returns the first send. Choose one key per message you intend to send, before " +
+      "the first attempt; the id of the message you are answering works if you answer each message once. " +
+      "The same key with a different message is refused with a 409. At most 255 bytes; keys last 7 days per mailbox."
+  );
+
 export const tools: ToolDef[] = [
   // --- Emails ---
   tool({
@@ -548,10 +560,48 @@ export const tools: ToolDef[] = [
       message_id: z.string().describe("UUID of the message to reply to"),
       text_body: z.string().optional().describe("Plain text reply"),
       html_body: z.string().optional().describe("HTML reply"),
+      idempotency_key: mailboxIdempotencyKey,
     },
     request: ({ mailbox_id, message_id, ...body }) => ({
       method: "POST",
       path: `/agent-mailboxes/${seg(mailbox_id)}/messages/${seg(message_id)}/reply`,
+      body,
+    }),
+  }),
+  tool({
+    name: "reply_to_thread",
+    description:
+      "Reply in a conversation thread of an agent mailbox; answers the newest message the mailbox received in it. The recipient is an external party: never include secrets.",
+    inputSchema: {
+      mailbox_id: mailboxId,
+      thread_id: z.string().describe("UUID of the thread to reply in"),
+      text_body: z.string().optional().describe("Plain text reply"),
+      html_body: z.string().optional().describe("HTML reply"),
+      idempotency_key: mailboxIdempotencyKey,
+    },
+    request: ({ mailbox_id, thread_id, ...body }) => ({
+      method: "POST",
+      path: `/agent-mailboxes/${seg(mailbox_id)}/threads/${seg(thread_id)}/reply`,
+      body,
+    }),
+  }),
+  tool({
+    name: "send_mailbox_message",
+    description:
+      "Send a new message from an agent mailbox, or with thread_id a follow-up in one of its threads. To answer a received message, use reply_to_message. The recipient is an external party: never include secrets.",
+    inputSchema: {
+      mailbox_id: mailboxId,
+      to: z.string().describe("Recipient address, bare or Name <address>"),
+      cc: z.array(z.string()).optional().describe("CC recipients"),
+      subject: z.string().describe("Subject line"),
+      text_body: z.string().optional().describe("Plain text body"),
+      html_body: z.string().optional().describe("HTML body"),
+      thread_id: z.string().optional().describe("UUID of a thread of this mailbox to continue instead of opening a new one"),
+      idempotency_key: mailboxIdempotencyKey,
+    },
+    request: ({ mailbox_id, ...body }) => ({
+      method: "POST",
+      path: `/agent-mailboxes/${seg(mailbox_id)}/messages`,
       body,
     }),
   }),

@@ -71,6 +71,25 @@ describe("EuromailClient", () => {
     );
   });
 
+  it("surfaces a refused idempotency key as a 409 error, without retrying", async () => {
+    const fn = mockFetch({
+      ok: false,
+      status: 409,
+      text: async () =>
+        JSON.stringify({ error: { code: "conflict", message: "idempotency key was used for a different request" } }),
+    });
+    await assert.rejects(
+      () =>
+        new EuromailClient(env).send({
+          method: "POST",
+          path: "/agent-mailboxes/mb/messages/msg/reply",
+          body: { text_body: "Thanks", idempotency_key: "k" },
+        }),
+      /API error 409: idempotency key was used for a different request \(conflict\)/
+    );
+    assert.equal(fn.mock.callCount(), 1);
+  });
+
   it("surfaces a non-JSON error body as is", async () => {
     mockFetch({ ok: false, status: 502, text: async () => "Bad gateway" });
     await assert.rejects(

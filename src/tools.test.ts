@@ -150,6 +150,64 @@ describe("tool requests match the published OpenAPI document", () => {
   }
 });
 
+describe("agent mailbox sends", () => {
+  const request = (name: string, args: Record<string, unknown>) => {
+    const def = tools.find((t) => t.name === name);
+    assert.ok(def, `no tool named ${name}`);
+    return def.request(z.object(def.inputSchema).parse(args));
+  };
+  const sends = [
+    {
+      name: "reply_to_message",
+      args: { mailbox_id: "mb", message_id: "msg", text_body: "Thanks" },
+      path: "/agent-mailboxes/mb/messages/msg/reply",
+    },
+    {
+      name: "reply_to_thread",
+      args: { mailbox_id: "mb", thread_id: "th", text_body: "Thanks" },
+      path: "/agent-mailboxes/mb/threads/th/reply",
+    },
+    {
+      name: "send_mailbox_message",
+      args: { mailbox_id: "mb", to: "a@example.com", subject: "Hello", text_body: "Hi" },
+      path: "/agent-mailboxes/mb/messages",
+    },
+  ];
+
+  for (const send of sends) {
+    it(`${send.name} sends the idempotency key in the body, and no key member without one`, () => {
+      const keyed = request(send.name, { ...send.args, idempotency_key: "order-42" });
+      assert.equal(keyed.method, "POST");
+      assert.equal(keyed.path, send.path);
+      assert.equal((keyed.body as Record<string, unknown>).idempotency_key, "order-42");
+
+      const unkeyed = request(send.name, send.args);
+      assert.equal(unkeyed.path, send.path);
+      assert.ok(!("idempotency_key" in (unkeyed.body as object)), "body has an idempotency_key member");
+    });
+  }
+
+  it("send_mailbox_message sends the recipients, subject, bodies and thread as given", () => {
+    const req = request("send_mailbox_message", {
+      mailbox_id: "mb",
+      to: "Ada <ada@example.com>",
+      cc: ["bob@example.com"],
+      subject: "Following up",
+      text_body: "Any news?",
+      html_body: "<p>Any news?</p>",
+      thread_id: "6f1c1b6e-0000-4000-8000-000000000001",
+    });
+    assert.deepEqual(req.body, {
+      to: "Ada <ada@example.com>",
+      cc: ["bob@example.com"],
+      subject: "Following up",
+      text_body: "Any news?",
+      html_body: "<p>Any news?</p>",
+      thread_id: "6f1c1b6e-0000-4000-8000-000000000001",
+    });
+  });
+});
+
 describe("runTool", () => {
   const client = (response: () => Promise<unknown>) =>
     ({ send: response }) as unknown as EuromailClient;
@@ -165,6 +223,29 @@ describe("runTool", () => {
     );
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /API error 404: not found: email/);
+  });
+
+  it("returns the whole sent message, thread and record included", async () => {
+    const sent = {
+      data: {
+        id: "e1",
+        status: "queued",
+        message_id: "<m1@example.com>",
+        to: "ada@example.com",
+        cc: ["bob@example.com"],
+        subject: "Re: Your question",
+        thread_id: "t1",
+        mailbox_message_id: null,
+        recorded: false,
+      },
+    };
+    const result = await runTool(byName("reply_to_thread"), client(async () => sent), {
+      mailbox_id: "mb",
+      thread_id: "t1",
+      text_body: "Thanks",
+    });
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(JSON.parse(result.content[0].text), sent);
   });
 
   it("marks mailbox message content as untrusted", async () => {
