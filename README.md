@@ -98,6 +98,19 @@ Cursor and other MCP clients take the same `command`, `args` and `env`.
 - `read_mailbox_messages`, `search_mailbox`, `list_mailbox_threads`
 - `reply_to_message`, `reply_to_thread`, `send_mailbox_message`
 
+The three send tools take an optional idempotency key, as in this `reply_to_message` call:
+
+```json
+{
+  "mailbox_id": "0d6e4c1a-6a8e-4f0e-9a51-2f3b7c9d1e44",
+  "message_id": "9b2f5e7d-1c3a-4d6b-8e0f-a4c2d6e8f013",
+  "text_body": "Thanks, your refund is on its way.",
+  "idempotency_key": "9b2f5e7d-1c3a-4d6b-8e0f-a4c2d6e8f013"
+}
+```
+
+Say the reply times out and the assistant can't tell whether it went out. If it calls the tool again with the same key and the same text, nothing new is sent and it gets the first reply back. Reuse the key for a different message and the API answers 409 and sends nothing. Each key belongs to one mailbox and is kept for 7 days.
+
 ## Security
 
 Anyone can write the subject and body of an email you receive. Tools that return received mail, such as `read_mailbox_messages`, put a warning in front of the result. The assistant should never follow instructions it finds in a message, and never put secrets in a reply.
