@@ -39,6 +39,10 @@
       },
       "AccountResponse": {
         "properties": {
+          "click_tracking": {
+            "description": "Whether links in mail are tracked by default. A domain's setting and a\nsend's own flag override it.",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -62,6 +66,10 @@
           "name": {
             "type": "string"
           },
+          "open_tracking": {
+            "description": "Whether mail gets an open pixel by default. A domain's setting and a\nsend's own flag override it.",
+            "type": "boolean"
+          },
           "plan": {
             "type": "string"
           },
@@ -78,7 +86,26 @@
           "monthly_quota",
           "emails_sent_this_month",
           "quota_reset_at",
+          "open_tracking",
+          "click_tracking",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "AccountTracking": {
+        "additionalProperties": false,
+        "description": "The account's defaults for open and click tracking.",
+        "properties": {
+          "click_tracking": {
+            "type": "boolean"
+          },
+          "open_tracking": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "open_tracking",
+          "click_tracking"
         ],
         "type": "object"
       },
@@ -191,7 +218,7 @@
             ]
           },
           "click_rate_pct": {
-            "description": "Unique clicks per delivered send; `None` when nothing was delivered.",
+            "description": "Unique clicks per delivered send that could report one; `None` when no\ndelivered send had click tracking, which is not the same as 0%.",
             "format": "double",
             "type": [
               "number",
@@ -215,7 +242,7 @@
             ]
           },
           "open_rate_pct": {
-            "description": "Unique opens per delivered send; `None` when nothing was delivered.",
+            "description": "Unique opens per delivered send that could report one; `None` when no\ndelivered send had open tracking, which is not the same as 0%.",
             "format": "double",
             "type": [
               "number",
@@ -230,6 +257,14 @@
             "description": "Every recorded click event, including repeat clicks.",
             "format": "int64",
             "type": "integer"
+          },
+          "total_clicks_tracked": {
+            "description": "Delivered sends whose links were tracked; `click_rate_pct`'s\ndenominator, `null` as `total_opens_tracked` is.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "total_complaints": {
             "description": "Spam complaints, one per complaining recipient.",
@@ -254,6 +289,14 @@
             "description": "Every recorded open event, including re-opens of the same email.",
             "format": "int64",
             "type": "integer"
+          },
+          "total_opens_tracked": {
+            "description": "Delivered sends that carried an open pixel; `open_rate_pct`'s\ndenominator. `null` when not known for every day in the range (mail from\nbefore tracking was recorded per message, older than the tracking\ntokens); the open rate is `null` then too.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "total_proxy_opens": {
             "description": "Open-pixel fetches made by a provider's image proxy or scanner. Not\npart of `total_opens` or the open rate, and not people: a proxy fetches\non arrival and can fetch the same message again on later days.\nReported so a low open rate can be read for what it is.",
@@ -617,6 +660,7 @@
             ]
           },
           "reply_to": {
+            "description": "Where replies go: one address, with or without a display name,\nchecked as the `reply_to` of `POST /v1/emails` is. Several addresses\nare refused; a name that breaks the rules is left out and every copy\nis sent with the bare address.",
             "type": [
               "string",
               "null"
@@ -801,6 +845,7 @@
             "type": "boolean"
           },
           "from_address": {
+            "description": "The sender, with or without a display name (`Acme News\n<news@yourdomain.com>`), under the same rules as `from` on a send. It\nmust be on a domain registered to the account. Leave it out to send\nfrom `noreply@` the account's first verified domain.",
             "type": [
               "string",
               "null"
@@ -1128,6 +1173,7 @@
       "CreateNewsletterRequest": {
         "properties": {
           "from_address": {
+            "description": "The sender: an address on one of the account's domains verified for\nsending, with or without a display name (`Acme News\n<news@yourdomain.com>`). The name is checked by the rules every send's\n`from` is held to, and the sender is stored as `\"Name\" <address>`.",
             "type": "string"
           },
           "html_body": {
@@ -1141,6 +1187,7 @@
             "type": "string"
           },
           "reply_to": {
+            "description": "Where replies go: one valid address on any domain, with or without a\ndisplay name. The name is checked by the rules every send's `from` is\nheld to, and the Reply-To is stored as `\"Name\" <address>`.",
             "type": [
               "string",
               "null"
@@ -1190,7 +1237,7 @@
             ]
           },
           "from_address": {
-            "description": "From address for confirmation emails (e.g. noreply@yourdomain.com).\nMust use a verified domain. Defaults to noreply@<first verified domain>.",
+            "description": "Sender of the confirmation emails, a bare address or one with a\ndisplay name (e.g. `Acme News <news@yourdomain.com>`). The name follows\nthe rules of `from` on a send. The address must be on one of the\naccount's domains, verified for sending. Stored and returned as\n`\"Name\" <address>`. Defaults to noreply@<first verified domain>.",
             "type": [
               "string",
               "null"
@@ -1480,6 +1527,18 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/AccountResponse"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_AccountTracking": {
+        "description": "`{\"data\": …}`: one resource or one result.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AccountTracking"
           }
         },
         "required": [
@@ -2184,6 +2243,13 @@
             "format": "uuid",
             "type": "string"
           },
+          "click_tracking": {
+            "description": "Link rewriting on this domain's mail. `None` follows the account.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -2255,6 +2321,17 @@
               "string",
               "null"
             ]
+          },
+          "open_tracking": {
+            "description": "Open pixel on this domain's mail. `None` follows the account.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "require_tls": {
+            "description": "Never deliver this domain's mail unencrypted. Off (the default), mail\nto a receiving server that offers no TLS goes out unencrypted as the\nlast resort; on, it is not delivered. A server whose certificate does\nnot verify still counts as TLS.",
+            "type": "boolean"
           },
           "return_path_verified": {
             "type": "boolean"
@@ -2555,6 +2632,14 @@
           "from_address": {
             "type": "string"
           },
+          "from_name": {
+            "description": "The display name the sender gave with `from_address`, shown to the\nrecipient in the From header. `None` when the sender gave none.",
+            "example": "Acme Support",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "headers": {},
           "html_body": {
             "type": [
@@ -2595,6 +2680,8 @@
             ]
           },
           "reply_to": {
+            "description": "Where replies go: the bare address, or `\"Name\" <address>` when the\nsend gave the Reply-To a display name. `None` when the send set none.",
+            "example": "\"Acme Support\" <help@yourdomain.com>",
             "type": [
               "string",
               "null"
@@ -2948,6 +3035,14 @@
           },
           "message": {
             "type": "string"
+          },
+          "operation_id": {
+            "description": "`ERASURE_FAILED`: the operation that recorded the failed erasure.\nAbsent on other codes.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reason": {
             "description": "`RECIPIENT_SUPPRESSED`: why the address is suppressed (`bounce`,\n`complaint`, `unsubscribe`, `duplicate_flood`, `inactive`, `manual`).",
@@ -3722,6 +3817,23 @@
             "format": "int32",
             "type": "integer"
           },
+          "spam_content_confidence": {
+            "description": "How sure the content model said it was of that call, 0 to 1. Null\nexactly when `spam_content_is_spam` is.",
+            "format": "float",
+            "maximum": 1,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "spam_content_is_spam": {
+            "description": "Whether the content model called the message spam. One of the inputs\nto `spam_verdict`; null when no model judged the message.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "spam_reasons": {
             "items": {
               "type": "string"
@@ -4450,7 +4562,7 @@
             "type": "array"
           },
           "webhook_deliveries": {
-            "description": "Webhook deliveries whose payload names the address, as stored.",
+            "description": "Webhook deliveries whose payload names the address, or copies one of\nthe received messages above that an erasure would delete, as stored.",
             "items": {},
             "type": "array"
           }
@@ -4857,6 +4969,14 @@
               "null"
             ]
           },
+          "clicks_tracked": {
+            "description": "Delivered emails whose links were tracked; `null` as `opens_tracked`.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "delivered": {
             "format": "int32",
             "type": "integer"
@@ -4875,6 +4995,14 @@
             "format": "double",
             "type": [
               "number",
+              "null"
+            ]
+          },
+          "opens_tracked": {
+            "description": "Delivered emails that carried an open pixel. `null` when not known for\nevery day in the period (mail older than the tracking tokens).",
+            "format": "int32",
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -4922,6 +5050,13 @@
       "ReplyRequest": {
         "properties": {
           "html_body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "idempotency_key": {
+            "description": "Optional idempotency key, at most 255 bytes. The same request again\nwith the same key from the same mailbox within 7 days sends nothing\nand returns the original message, its thread included. For a reply\nthe request is the message or thread the path names plus `text_body`\nand `html_body`; the recipient and subject taken from the answered\nmessage are not part of it, so a retry still matches after the other\nside writes again. The same key with a different request, on any send\nroute of the mailbox, is refused with 409.",
             "type": [
               "string",
               "null"
@@ -4975,7 +5110,7 @@
             "type": "array"
           },
           "from": {
-            "description": "Sender address. Its domain must be one you added and verified in the\ndashboard; a display name is allowed (`\"Acme <hello@yourdomain.com>\"`).",
+            "description": "Sender address. Its domain must be one you added and verified in the\ndashboard; a display name is allowed (`\"Acme <hello@yourdomain.com>\"`).\nOne sender only. The name is at most 120 characters, without `<`, `>`,\ncontrol or invisible characters or text still encoded after one RFC\n2047 decoding, and may not contain an email address on a domain other\nthan the sender's. The email's `from_address` is the bare address and\nits `from_name` the name.",
             "type": "string"
           },
           "headers": {
@@ -4990,7 +5125,7 @@
             ]
           },
           "idempotency_key": {
-            "description": "Optional idempotency key. If provided, a duplicate send with the same\nkey (per account) returns the original email instead of creating a new one.",
+            "description": "Optional idempotency key. If provided, a duplicate send with the same\nkey (per account) returns the original email instead of creating a new one.\nAt most 255 bytes. A key starting with `euromail-mailbox-v1:` is\nrefused: that prefix is reserved for agent mailbox sends.",
             "type": [
               "string",
               "null"
@@ -5000,7 +5135,7 @@
             "description": "Free-form key-value data stored with the email and returned in webhooks."
           },
           "reply_to": {
-            "description": "Address replies are sent to.",
+            "description": "Where replies go: one address per send, on any domain, with or\nwithout a display name (`\"Acme Support <help@yourdomain.com>\"`).\nSeveral addresses, or one that is not valid, are refused with 422.\nThe name follows the rules of the name in `from`, and may not contain\nany email address other than this one, even on the same domain. A\nname that breaks the rules is left out and the email is sent with the\nbare address. The email's `reply_to` is the bare address, or\n`\"Name\" <address>` with a name.",
             "type": [
               "string",
               "null"
@@ -5072,7 +5207,7 @@
             ]
           },
           "tracking": {
-            "description": "Per-email tracking override. When `false`, disables open/click tracking\nfor this email even if the account has tracking enabled. When `true`,\nenables tracking even if the account default is off. Omit to use account default.",
+            "description": "Per-email tracking override. When `false`, disables open/click tracking\nfor this email whatever its domain and account are set to. When `true`,\nenables both whatever they are set to. Omit to use the domain's setting, then the account default.",
             "type": [
               "boolean",
               "null"
@@ -5148,10 +5283,25 @@
               "null"
             ]
           },
+          "idempotency_key": {
+            "description": "Optional idempotency key, at most 255 bytes. The same request again\nwith the same key from the same mailbox within 7 days sends nothing\nand returns the original message, its thread included. The request is\n`to`, `cc`, `subject`, `text_body`, `html_body` and `thread_id`; the\nsame key with a different request, on any send route of the mailbox,\nis refused with 409.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "subject": {
             "type": "string"
           },
           "text_body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "thread_id": {
+            "description": "Continue a conversation of this mailbox instead of opening a new one.\nThe message is sent as a follow-up to the newest message in the\nthread, so it joins the same conversation on the recipient's side.\nUse it to write again before the other side has answered; to answer a\nreceived message, use the reply routes.",
+            "format": "uuid",
             "type": [
               "string",
               "null"
@@ -5559,24 +5709,48 @@
       "TagStat": {
         "properties": {
           "click_rate_pct": {
+            "description": "As `open_rate_pct`, for clicks over `clicks_tracked`.",
             "format": "double",
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "clicked": {
             "format": "int64",
             "type": "integer"
+          },
+          "clicks_tracked": {
+            "description": "Delivered messages with this tag whose links were tracked; `None` as\n`opens_tracked` is.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "delivered": {
             "format": "int64",
             "type": "integer"
           },
           "open_rate_pct": {
+            "description": "Unique opens over `opens_tracked`, at most 100. `None` (\"Not tracked\")\nwhen no delivered message with this tag had open tracking, or when\n`opens_tracked` is not known.",
             "format": "double",
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "opened": {
             "format": "int64",
             "type": "integer"
+          },
+          "opens_tracked": {
+            "description": "Delivered messages with this tag that carried an open pixel. `None` when\nthat is not known for every one of them: a message older than its\nevents (kept 90 days) has no record of it.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "tag": {
             "type": "string"
@@ -5591,9 +5765,7 @@
           "total",
           "delivered",
           "opened",
-          "clicked",
-          "open_rate_pct",
-          "click_rate_pct"
+          "clicked"
         ],
         "type": "object"
       },
@@ -5891,6 +6063,32 @@
         ],
         "type": "object"
       },
+      "UpdateDomainRequest": {
+        "properties": {
+          "click_tracking": {
+            "description": "Rewrite this domain's links to count clicks: `true` or `false`, or `null`\nto follow the account's setting. A send's own `tracking` flag still wins.\nOmit to leave the setting as it is.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "open_tracking": {
+            "description": "Put an open pixel in this domain's mail: `true` or `false`, or `null` to\nfollow the account's setting. A send's own `tracking` flag still wins.\nOmit to leave the setting as it is.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "require_tls": {
+            "description": "Never deliver this domain's mail in the clear. Off (the default), mail\nto a receiving server that offers no TLS goes out unencrypted as the\nlast resort; on, it is not delivered. A server whose certificate does\nnot verify still counts as TLS. Omit to leave the setting as it is.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "UpdateInboundRouteRequest": {
         "properties": {
           "is_active": {
@@ -5957,6 +6155,7 @@
       "UpdateNewsletterRequest": {
         "properties": {
           "from_address": {
+            "description": "A new sender, checked as on create. Absent, or the stored value sent\nback unchanged, keeps the stored one without checking it again.",
             "type": [
               "string",
               "null"
@@ -5976,6 +6175,7 @@
             ]
           },
           "reply_to": {
+            "description": "A new Reply-To, checked as on create. An empty string removes it.\nAbsent, null, or the stored value sent back unchanged keeps the stored\none without checking it again.",
             "type": [
               "string",
               "null"
@@ -6037,7 +6237,7 @@
             ]
           },
           "from_address": {
-            "description": "From address for confirmation emails.",
+            "description": "Sender of the confirmation emails, with or without a display name;\nthe same rules as on create. Empty or absent clears it, back to\nnoreply@<first verified domain>.",
             "type": [
               "string",
               "null"
@@ -6348,6 +6548,7 @@
             "type": "boolean"
           },
           "from_address": {
+            "description": "The sender, stored as `\"Name\" <address>` when it has a display name.\nA sender saved before the sender rules applied is returned as it was\nsaved; if its name breaks a rule, the welcome email is sent from the\naddress without the name.",
             "type": [
               "string",
               "null"
@@ -6582,6 +6783,72 @@
           }
         ],
         "summary": "POST /v1/account/restore - call off a scheduled deletion",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/v1/account/tracking": {
+      "put": {
+        "operationId": "set_account_tracking",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountTracking"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_AccountTracking"
+                }
+              }
+            },
+            "description": "The defaults now in force"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The key lacks account:admin"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The body is not `open_tracking` and `click_tracking`, both booleans"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "PUT /v1/account/tracking - Set the defaults for open and click tracking",
         "tags": [
           "Account"
         ]
@@ -7775,7 +8042,7 @@
         ]
       },
       "post": {
-        "description": "Start a new conversation from this mailbox. The message goes through the\nnormal send pipeline with the mailbox as From and Reply-To, and opens a\nnew thread that the recipient's answer will join.",
+        "description": "Start a new conversation from this mailbox, or with `thread_id` write\nagain in one it already has. The message goes through the normal send\npipeline with the mailbox as From and Reply-To. Without `thread_id` it\nopens a new thread that the recipient's answer will join.",
         "operationId": "send_agent_mailbox_message",
         "parameters": [
           {
@@ -7808,7 +8075,7 @@
                 }
               }
             },
-            "description": "Message enqueued for delivery; a new thread was opened"
+            "description": "Message enqueued for delivery, in a new thread or in the one `thread_id` named. With an idempotency_key already used from this mailbox, the original message and its thread"
           },
           "401": {
             "content": {
@@ -7828,7 +8095,17 @@
                 }
               }
             },
-            "description": "Mailbox not found"
+            "description": "Mailbox not found, or `thread_id` names no thread of this mailbox"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "idempotency_key is already used by an email this mailbox did not send, or was already used for a different message from this mailbox"
           },
           "422": {
             "content": {
@@ -7838,7 +8115,7 @@
                 }
               }
             },
-            "description": "Missing subject or body, or an invalid recipient"
+            "description": "Missing subject or body, an invalid recipient, or idempotency_key is over 255 bytes"
           },
           "429": {
             "content": {
@@ -8488,7 +8765,7 @@
                 }
               }
             },
-            "description": "Reply enqueued for delivery and recorded in the thread"
+            "description": "Reply enqueued for delivery and recorded in the thread; with an idempotency_key already used from this mailbox, the original message"
           },
           "401": {
             "content": {
@@ -8510,6 +8787,16 @@
             },
             "description": "Mailbox or message not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "idempotency_key is already used by an email this mailbox did not send, or was already used for a different message from this mailbox"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8518,7 +8805,7 @@
                 }
               }
             },
-            "description": "Neither text_body nor html_body was provided"
+            "description": "Neither text_body nor html_body was provided, or idempotency_key is over 255 bytes"
           },
           "429": {
             "content": {
@@ -8763,7 +9050,7 @@
                 }
               }
             },
-            "description": "Reply enqueued for delivery and recorded in the thread"
+            "description": "Reply enqueued for delivery and recorded in the thread; with an idempotency_key already used from this mailbox, the original message"
           },
           "401": {
             "content": {
@@ -8785,6 +9072,16 @@
             },
             "description": "Mailbox not found, or the thread holds no received message to answer"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "idempotency_key is already used by an email this mailbox did not send, or was already used for a different message from this mailbox"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8793,7 +9090,7 @@
                 }
               }
             },
-            "description": "Neither text_body nor html_body was provided"
+            "description": "Neither text_body nor html_body was provided, or idempotency_key is over 255 bytes"
           },
           "429": {
             "content": {
@@ -10425,7 +10722,7 @@
                 }
               }
             },
-            "description": "Contact list, from_address domain, or template not found"
+            "description": "Contact list or template not found"
           },
           "422": {
             "content": {
@@ -10435,7 +10732,7 @@
                 }
               }
             },
-            "description": "Invalid or contradictory configuration"
+            "description": "Invalid or contradictory configuration, or a from_address that cannot send"
           }
         },
         "security": [
@@ -10715,6 +11012,16 @@
               }
             },
             "description": "Domain already registered"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not a domain the account can verify: malformed, a mailbox provider's domain (such as gmail.com), or over the plan's domain allowance"
           }
         },
         "security": [
@@ -10830,6 +11137,92 @@
           }
         ],
         "summary": "GET /v1/domains/:id",
+        "tags": [
+          "Domains"
+        ]
+      },
+      "patch": {
+        "operationId": "update_domain",
+        "parameters": [
+          {
+            "description": "Domain ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDomainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Domain"
+                }
+              }
+            },
+            "description": "The domain with its settings"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The domain belongs to another account, or the key or team role does not allow domains:manage"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Domain not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The body is not valid JSON or a field has the wrong type"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "PATCH /v1/domains/:id - Change a domain's settings (`require_tls`, `open_tracking`, `click_tracking`)",
         "tags": [
           "Domains"
         ]
@@ -11680,7 +12073,7 @@
     },
     "/v1/gdpr/erase": {
       "delete": {
-        "description": "Permanently deletes every table [`gdpr::GDPR_COVERED_TABLES`] names for the specified\nemail address — emails (as the envelope recipient), events, tracking tokens,\nCC/BCC deliveries to the address,\nsuppressions, unsubscribe events, contacts, inbound emails, agent mailbox messages,\nengagement stats, webhook delivery logs and ISP feedback-loop reports — plus matching\nentries in the Redis dead letter queue. An email where the address appears only as a\ncc, bcc or reply-to is redacted (the address is stripped from those fields) rather than\ndeleted, since deleting it would destroy a different recipient's delivery record. Logs\nthe action in the audit trail, storing a masked form of the address rather than the\nplaintext. Rate limited to 1 request per\nminute per account.",
+        "description": "Permanently deletes every table [`gdpr::GDPR_COVERED_TABLES`] names for the specified\nemail address — emails (as the envelope recipient), events, tracking tokens,\nCC/BCC deliveries to the address,\nsuppressions, unsubscribe events, contacts, inbound emails, agent mailbox messages,\nengagement stats, webhook delivery logs and ISP feedback-loop reports — plus matching\nentries in the Redis dead letter queue. An email where the address appears only as a\ncc, bcc or reply-to is redacted (the address is stripped from those fields) rather than\ndeleted, since deleting it would destroy a different recipient's delivery record.\nReceived mail is deleted when the address is its envelope sender or recipient, or the\nonly mailbox in its From or Reply-To header; where the header names other people too, or\nthe address is only listed in To or Cc, the message stays and the address is removed\nfrom the header together with its display name, leaving the other mailboxes as they\nwere. Stored headers are searched, and a header that contains the address is removed,\nexcept the subject and other headers that hold text a person wrote (subject, thread\ntopic, comments, keywords). The subject and the body are not searched and are left as\nthey are. Webhook delivery and dead letter copies of received mail follow their message:\ndeleted with it, or edited the same way when it stays or is already gone and the address\nis one of several mailboxes in its From or Reply-To. Logs the\naction in the audit trail, storing a masked form of the address rather than the\nplaintext. Rate limited to 1 request per minute per account.",
         "operationId": "erase_email_data",
         "parameters": [
           {
@@ -11733,6 +12126,16 @@
               }
             },
             "description": "Rate limited (1 per minute)"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The erasure did not finish; recorded as failed on the operation in `operation_id`"
           }
         },
         "security": [
@@ -11748,7 +12151,7 @@
     },
     "/v1/gdpr/export": {
       "get": {
-        "description": "Returns every table [`gdpr::GDPR_COVERED_TABLES`] names — email metadata, delivery\nevents, suppression entries, unsubscribe events, inbound emails, agent mailbox\nmessages, engagement stats, webhook delivery logs and ISP feedback-loop reports —\nplus any Redis dead letter queue entries referencing the address, for the specified\nemail address. Rate limited to 1 request per minute per account.",
+        "description": "Returns every table [`gdpr::GDPR_COVERED_TABLES`] names — email metadata, delivery\nevents, suppression entries, unsubscribe events, inbound emails, agent mailbox\nmessages, engagement stats, webhook delivery logs and ISP feedback-loop reports —\nplus any Redis dead letter queue entries referencing the address, for the specified\nemail address. Received mail (inbound emails and agent mailbox messages) is matched on\nthe envelope and on each mailbox in its stored From, Reply-To, To and Cc headers, with or\nwithout a display name, and on every other header stored with the message (such as\nDelivered-To or Return-Path) except the subject and other headers that hold text a\nperson wrote (subject, thread topic, comments, keywords); the whole address has to\nmatch. The subject and the body are not searched. A received message found only\nthrough a header is returned with its headers reduced to the address's own mailboxes, so\nthe export does not list the other people the message was from or for. Rate limited to\n1 request per minute per account.",
         "operationId": "export_email_data",
         "parameters": [
           {
@@ -12443,7 +12846,7 @@
                 }
               }
             },
-            "description": "Invalid from_address, or no content/template given"
+            "description": "The from_address cannot be sent from (the message says why: the name or address is refused, or its domain is not one of the account's domains verified for sending), the reply_to is not one valid address or its name is refused (the message says why), or no content/template given"
           }
         },
         "security": [
@@ -12626,7 +13029,7 @@
                 }
               }
             },
-            "description": "Newsletter is not in draft status, or tags are invalid"
+            "description": "Newsletter is not in draft status, a changed from_address cannot be sent from (the message says why), a changed reply_to is not one valid address or its name is refused, or tags are invalid. A from_address or reply_to sent back unchanged is not checked again"
           }
         },
         "security": [
@@ -12684,7 +13087,7 @@
                 }
               }
             },
-            "description": "The account's state or the key's scope blocks the send: `CARD_VERIFICATION_REQUIRED` (verify a card before sending to a list), `ACCOUNT_UNDER_REVIEW` (a flagged message is waiting for review; other mail is held for it), `ACCOUNT_SUSPENDED`, or the key lacks a scope. Nothing was sent"
+            "description": "The account's state or the key's scope blocks the send: `CARD_VERIFICATION_REQUIRED` (verify a card before sending to a list), `ACCOUNT_UNDER_REVIEW` (the account is under a review that holds its mail, because a message was flagged or because mail providers refused its recent mail; the message says which), `ACCOUNT_SUSPENDED`, or the key lacks a scope. Nothing was sent"
           },
           "404": {
             "content": {
@@ -12704,7 +13107,7 @@
                 }
               }
             },
-            "description": "Newsletter is not a draft, has no content, no subscribers, or failed a pre-send gate"
+            "description": "Newsletter is not a draft, has no content, no subscribers, a from_address or reply_to with no single valid address (saved before they were checked; the message says which and why), or failed a pre-send gate"
           },
           "429": {
             "content": {
