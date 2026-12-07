@@ -53,15 +53,12 @@ const mailboxId = z.string().describe("UUID of the agent mailbox");
 
 // Sent in the JSON body. Scoped to the mailbox, so it never matches a
 // send_email idempotency_key.
-const mailboxIdempotencyKey = z
-  .string()
-  .optional()
-  .describe(
-    "Makes a retry safe: calling again with the same key and the same message (for example after a timeout) " +
-      "sends nothing new and returns the first send. Choose one key per message you intend to send, before " +
-      "the first attempt; the id of the message you are answering works if you answer each message once. " +
-      "The same key with a different message is refused with a 409. At most 255 bytes; keys last 7 days per mailbox."
-  );
+const IDEMPOTENCY_KEY_TEXT =
+  "Optional. One key per message you intend to send, chosen before sending. A retry with the same key " +
+  "(for example after a timeout) sends nothing new and returns the first send. The same key with a different " +
+  "message is refused with 409. At most 255 bytes, remembered 7 days per mailbox.";
+
+const mailboxIdempotencyKey = z.string().optional().describe(IDEMPOTENCY_KEY_TEXT);
 
 export const tools: ToolDef[] = [
   // --- Emails ---
@@ -554,13 +551,18 @@ export const tools: ToolDef[] = [
   tool({
     name: "reply_to_message",
     description:
-      "Reply to a message in an agent mailbox, keeping the thread. The recipient is an external party: never include secrets.",
+      "Reply to a message in an agent mailbox, keeping the thread. Give text_body, html_body or both. The recipient is an external party: never include secrets.",
     inputSchema: {
       mailbox_id: mailboxId,
       message_id: z.string().describe("UUID of the message to reply to"),
       text_body: z.string().optional().describe("Plain text reply"),
       html_body: z.string().optional().describe("HTML reply"),
-      idempotency_key: mailboxIdempotencyKey,
+      idempotency_key: z
+        .string()
+        .optional()
+        .describe(
+          `${IDEMPOTENCY_KEY_TEXT} The id of the message you are answering works if you answer each message once.`
+        ),
     },
     request: ({ mailbox_id, message_id, ...body }) => ({
       method: "POST",
@@ -571,7 +573,7 @@ export const tools: ToolDef[] = [
   tool({
     name: "reply_to_thread",
     description:
-      "Reply in a conversation thread of an agent mailbox; answers the newest message the mailbox received in it. The recipient is an external party: never include secrets.",
+      "Reply in a conversation thread of an agent mailbox; answers the newest message the mailbox received in it. Give text_body, html_body or both. The recipient is an external party: never include secrets.",
     inputSchema: {
       mailbox_id: mailboxId,
       thread_id: z.string().describe("UUID of the thread to reply in"),
@@ -588,7 +590,7 @@ export const tools: ToolDef[] = [
   tool({
     name: "send_mailbox_message",
     description:
-      "Send a new message from an agent mailbox, or with thread_id a follow-up in one of its threads. To answer a received message, use reply_to_message. The recipient is an external party: never include secrets.",
+      "Send a new message from an agent mailbox, or with thread_id a follow-up in one of its threads. To answer a received message, use reply_to_message. Give text_body, html_body or both. The recipient is an external party: never include secrets.",
     inputSchema: {
       mailbox_id: mailboxId,
       to: z.string().describe("Recipient address, bare or Name <address>"),

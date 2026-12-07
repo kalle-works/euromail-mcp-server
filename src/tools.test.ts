@@ -187,6 +187,17 @@ describe("agent mailbox sends", () => {
     });
   }
 
+  it("URL-encodes the path parameters of reply_to_thread and send_mailbox_message", () => {
+    assert.equal(
+      request("reply_to_thread", { mailbox_id: "a/b", thread_id: "a/b", text_body: "Hi" }).path,
+      "/agent-mailboxes/a%2Fb/threads/a%2Fb/reply"
+    );
+    assert.equal(
+      request("send_mailbox_message", { mailbox_id: "a/b", to: "x@example.com", subject: "S", text_body: "Hi" }).path,
+      "/agent-mailboxes/a%2Fb/messages"
+    );
+  });
+
   it("send_mailbox_message sends the recipients, subject, bodies and thread as given", () => {
     const req = request("send_mailbox_message", {
       mailbox_id: "mb",
