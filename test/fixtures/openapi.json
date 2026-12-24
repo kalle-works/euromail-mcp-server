@@ -446,6 +446,10 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "stored": {
+            "description": "Whether the file itself was kept and can be downloaded.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3511,7 +3515,7 @@
         "type": "object"
       },
       "LeasedMessage": {
-        "description": "A message leased to the caller. Acknowledge it with `lease_token` before\n`lease_expires_at`, or it returns to the queue.",
+        "description": "A message leased to the caller. Acknowledge it with `lease_token` before\n`lease_expires_at`, or it returns to the queue. The token is in this\nresponse only, never inside `data` or in message lists.",
         "properties": {
           "data": {
             "$ref": "#/components/schemas/MailboxMessage"
@@ -3730,14 +3734,8 @@
             },
             "type": "array"
           },
-          "lease_token": {
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "leased_until": {
+            "description": "Until when the poller that leased this message from\n`GET /messages/next` holds it; past that time the lease has lapsed.",
             "format": "date-time",
             "type": [
               "string",
@@ -6605,7 +6603,7 @@
       "name": "EuroMail",
       "url": "https://euromail.dev"
     },
-    "description": "Transactional email API for European developers. GDPR-compliant with EU data residency.\n\nAuthenticate by sending your API key as a bearer token: `Authorization: Bearer em_live_...`. The `X-EuroMail-Api-Key` header carries the same key and is accepted as an alternative.",
+    "description": "Email API and SMTP service for sending, receiving and automating email. Built and run in Finland, GDPR-compliant.\n\nAuthenticate by sending your API key as a bearer token: `Authorization: Bearer em_live_...`. The `X-EuroMail-Api-Key` header carries the same key and is accepted as an alternative.",
     "license": {
       "name": "Proprietary"
     },
@@ -8141,7 +8139,7 @@
     },
     "/v1/agent-mailboxes/{id}/messages/next": {
       "get": {
-        "description": "Blocks until a new message is available or the timeout expires.\n\nOn success, acquires a lease on the oldest deliverable message. The lease\nhides the message from other pollers until the agent calls `/ack` or\n`/nack`, or until `lease_expires_at` passes (at which point the message\nreturns to the queue). Returns 408 on timeout.\n\nResponse body:\n```json\n{ \"data\": <message>, \"lease_token\": \"uuid\", \"lease_expires_at\": \"...\" }\n```",
+        "description": "Blocks until a message is available or the timeout expires.\n\nOn success, acquires a lease on the oldest deliverable message. The lease\nhides the message from other pollers until the agent calls `/ack` or\n`/nack`, or until `lease_expires_at` passes (at which point the message\nreturns to the queue). A message that arrives, is nacked, or whose lease\nexpires while the request waits is returned to it. Returns 408 when no\nmessage became available before the timeout.\n\nResponse body:\n```json\n{ \"data\": <message>, \"lease_token\": \"uuid\", \"lease_expires_at\": \"...\" }\n```",
         "operationId": "wait_for_next_message",
         "parameters": [
           {
@@ -8207,7 +8205,7 @@
                 }
               }
             },
-            "description": "No message arrived before the timeout (code NO_MESSAGE)"
+            "description": "No message became available before the timeout (code NO_MESSAGE)"
           }
         },
         "security": [
@@ -10868,6 +10866,16 @@
               }
             },
             "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The dead letter cannot be replayed; it is kept"
           }
         },
         "security": [
@@ -11651,7 +11659,22 @@
         ]
       },
       "post": {
+        "description": "An account without a domain can send from `onboarding@sandbox.euromail.dev`\nto its own account email or to a test address, with no CC or BCC; the\nresponse then says `sandbox: true`. The test addresses `delivered@`,\n`bounced@` and `complained@sandbox.euromail.dev`, each with an optional\n`+label`, work from any sender as the `to` address only: nothing is sent,\nand the email records the outcome a real delivery to such an address would\nhave. Test sends count toward the monthly quota. Recipients on an\n`example.*` domain are refused.",
         "operationId": "send_email",
+        "parameters": [
+          {
+            "description": "One ASCII key of up to 255 bytes, without commas or surrounding whitespace. Replays a send within seven days for this account. Must match idempotency_key if both are supplied.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -11701,7 +11724,7 @@
                 }
               }
             },
-            "description": "Validation error, a suppressed recipient (code RECIPIENT_SUPPRESSED), or an attachment was refused (code ATTACHMENT_REFUSED)"
+            "description": "Validation error (including a recipient on an example.* domain, a test address in cc or bcc, an address on the sandbox domain that is not a test address, or a send from the shared test sender to anyone but the account itself and the test addresses), a suppressed recipient (code RECIPIENT_SUPPRESSED), or an attachment was refused (code ATTACHMENT_REFUSED)"
           },
           "429": {
             "content": {
@@ -11747,7 +11770,7 @@
     },
     "/v1/emails/batch": {
       "post": {
-        "description": "Send up to 500 emails in a single request. Returns an operation_id for tracking, a data array of queued emails, and an errors array for any per-email failures. Partial success is supported. An email refused by a send-rate limit or the new-account allowance is also listed in rate_limited with code RATE_LIMIT_EXCEEDED and retry_after_seconds. When no email was accepted and every refusal is such a limit, the response is 429 with a retry-after header set to the longest wait; the body is the same.",
+        "description": "Send up to 500 emails in a single request. Set idempotency_key per item. A request-wide Idempotency-Key is refused with 422. Returns an operation_id for tracking, a data array of queued emails, and an errors array for any per-email failures. Partial success is supported. An email refused by a send-rate limit or the new-account allowance is also listed in rate_limited with code RATE_LIMIT_EXCEEDED and retry_after_seconds. When no email was accepted and every refusal is such a limit, the response is 429 with a retry-after header set to the longest wait; the body is the same.",
         "operationId": "send_batch",
         "requestBody": {
           "content": {
