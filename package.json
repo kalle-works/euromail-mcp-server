@@ -1,6 +1,7 @@
 {
   "name": "@euromail/mcp-server",
-  "version": "1.1.0",
+  "version": "1.1.1",
+  "mcpName": "io.github.kalle-works/euromail",
   "description": "MCP server for the EuroMail transactional email API. Lets AI assistants send email and manage domains, templates, webhooks and agent mailboxes.",
   "type": "module",
   "bin": {
@@ -24,7 +25,12 @@
     "model-context-protocol",
     "euromail",
     "email",
-    "transactional-email"
+    "transactional-email",
+    "email-api",
+    "ai-agents",
+    "inbound-email",
+    "agent-mailbox",
+    "gdpr"
   ],
   "homepage": "https://euromail.dev/docs/guides/mcp-server/",
   "repository": {
