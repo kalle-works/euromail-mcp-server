@@ -1,6 +1,6 @@
 import { describe, it, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import { EuromailClient } from "./client.js";
+import { EuromailClient, OutcomeUnknownError } from "./client.js";
 
 const env = { EUROMAIL_API_KEY: "em_live_test", EUROMAIL_API_URL: "https://test.euromail.dev/" };
 
@@ -129,5 +129,74 @@ describe("EuromailClient", () => {
       response: "text",
     });
     assert.equal(result, "date,sent\n2026-10-01,3\n");
+  });
+
+  describe("failures that pass", () => {
+    const get = { method: "GET", path: "/account" } as const;
+    const post = { method: "POST", path: "/emails", body: {} } as const;
+    type Answer = Error | { status: number; retryAfter?: string };
+
+    /** Answers each fetch in turn, the last one for good, without real waiting. */
+    function answers(...list: Answer[]) {
+      const waits: number[] = [];
+      mock.method(globalThis, "setTimeout", ((fn: () => void, ms: number) => {
+        waits.push(ms);
+        queueMicrotask(fn);
+      }) as unknown as typeof setTimeout);
+      let calls = 0;
+      mock.method(globalThis, "fetch", async () => {
+        const answer = list[Math.min(calls++, list.length - 1)];
+        if (answer instanceof Error) throw answer;
+        const headers = new Headers(answer.retryAfter ? { "retry-after": answer.retryAfter } : {});
+        return new Response(answer.status === 200 ? '{"ok":1}' : "busy", { status: answer.status, headers });
+      });
+      return { waits, calls: () => calls };
+    }
+    const network = (code: string) => Object.assign(new TypeError("fetch failed"), { cause: { code } });
+
+    it("repeats a read, and waits as long as the API asks", async () => {
+      const seen = answers({ status: 429, retryAfter: "3" }, network("ECONNRESET"), { status: 200 });
+      assert.deepEqual(await new EuromailClient(env).send(get), { ok: 1 });
+      assert.equal(seen.calls(), 3);
+      assert.deepEqual(seen.waits, [3000, 1000]);
+    });
+
+    it("gives up after three attempts, or at once when the wait is long", async () => {
+      const busy = answers({ status: 503 });
+      await assert.rejects(new EuromailClient(env).send(get), /API error 503: busy/);
+      assert.equal(busy.calls(), 3);
+      mock.restoreAll();
+
+      const long = answers({ status: 429, retryAfter: "60" });
+      await assert.rejects(new EuromailClient(env).send(get), /API error 429: busy Try again in 60 seconds\./);
+      assert.equal(long.calls(), 1);
+    });
+
+    it("does not repeat a refused read", async () => {
+      const seen = answers({ status: 404 });
+      await assert.rejects(new EuromailClient(env).send(get), /API error 404/);
+      assert.equal(seen.calls(), 1);
+    });
+
+    it("never repeats a write or a read that takes something, and says when the outcome is unknown", async () => {
+      const timeout = new DOMException("timed out", "TimeoutError");
+      for (const [req, answer, unknown] of [
+        [post, timeout, true],
+        [post, network("ECONNRESET"), true],
+        [post, { status: 504 }, true],
+        [{ ...get, once: true }, timeout, true],
+        [post, network("ECONNREFUSED"), false],
+        [post, { status: 429 }, false],
+        [post, { status: 422 }, false],
+      ] as const) {
+        const seen = answers(answer);
+        await assert.rejects(new EuromailClient(env).send(req), (err) => {
+          assert.equal(err instanceof OutcomeUnknownError, unknown, String(err));
+          return true;
+        });
+        assert.equal(seen.calls(), 1);
+        mock.restoreAll();
+      }
+    });
   });
 });
