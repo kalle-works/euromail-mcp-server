@@ -26,8 +26,8 @@ jobs:
       matrix:
         node-version: ["22", "24"]
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
@@ -38,8 +38,8 @@ jobs:
     name: Matches euromail.dev
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'kalle-works-arm64' }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -47,6 +47,33 @@ jobs:
       # The guide follows a new tool, so it is checked on the schedule rather
       # than blocking the PR that adds the tool.
       - run: npm run check:published -- ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--guide' || '' }}
+
+  report:
+    name: Report the daily check
+    needs: published
+    # A red scheduled run is otherwise seen by nobody.
+    if: github.event_name == 'schedule' && !cancelled()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.published.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TITLE: The tools no longer match euromail.dev
+    steps:
+      - name: Open an issue on failure, close it on success
+        run: |
+          OPEN=$(gh issue list --state open --author 'github-actions[bot]' --limit 100 --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ "$RESULT" = success ]; then
+            [ -z "$OPEN" ] || gh issue close "$OPEN" --comment "The daily check passes again: $RUN_URL"
+          elif [ -z "$OPEN" ]; then
+            gh issue create --title "$TITLE" --body "The daily check failed: $RUN_URL
+
+          Either the API document or the MCP guide on euromail.dev changed. The README explains how to refresh the fixture. This issue closes itself when the check passes."
+          fi
 
   publish:
     name: Publish to npm
@@ -62,8 +89,8 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -113,7 +140,7 @@ jobs:
       PUBLISHER_VERSION: v1.8.1
       PUBLISHER_SHA256: a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Publish if the version is not listed
         run: |
           NAME=$(jq -r .name server.json)

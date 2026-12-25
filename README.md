@@ -75,6 +75,7 @@ Every tool refuses a field it does not know and calls nothing, so a misspelled f
 - `send_batch_emails`: send up to 500 emails in one request
 - `get_email`: get an email and its delivery status
 - `list_emails`: list emails, filtered by status and date
+- `cancel_scheduled_email`: cancel an email that is still waiting for its send time
 - `validate_email`: check syntax, DNS and deliverability of an address
 
 ### Templates
@@ -86,6 +87,7 @@ Every tool refuses a field it does not know and calls nothing, so a misspelled f
 
 ### Webhooks
 - `create_webhook`, `list_webhooks`, `get_webhook`, `update_webhook`, `delete_webhook`
+- `test_webhook`: send a test event to a webhook
 
 ### Suppressions
 - `add_suppression`, `list_suppressions`, `remove_suppression`
@@ -113,6 +115,8 @@ Every tool refuses a field it does not know and calls nothing, so a misspelled f
 ### Agent mailboxes
 - `create_mailbox`, `list_mailboxes`
 - `read_mailbox_messages`, `search_mailbox`, `list_mailbox_threads`
+- `get_mailbox_thread`: read one conversation, received and sent
+- `list_message_attachments`: files attached to a message, with download links
 - `get_next_message`, `ack_message`, `nack_message`: work through new mail one message at a time
 - `reply_to_message`, `reply_to_thread`, `send_mailbox_message`
 
@@ -132,6 +136,10 @@ The three send tools take an optional idempotency key, as in this `reply_to_mess
 ```
 
 Say the reply times out and the assistant can't tell whether it went out. If it calls the tool again with the same key and the same text, nothing new is sent and it gets the first reply back. Reuse the key for a different message and the API answers 409 and sends nothing. Each key belongs to one mailbox and is kept for 7 days.
+
+### When a call fails
+
+The server repeats a read by itself, up to three times, when the API is busy or the connection breaks. It never repeats a send or a change. If the answer to one of those is lost, the error says that the outcome is unknown and what to do next. For `send_email` and the mailbox send tools it names an idempotency key: the same call with that key does not send twice. The server makes up a key when the assistant gives none. `send_batch_emails` takes a key for each email, and those the assistant has to give.
 
 ## Security
 

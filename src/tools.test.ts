@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z, type ZodTypeAny } from "zod";
-import type { ApiRequest, EuromailClient } from "./client.js";
+import { OutcomeUnknownError, type ApiRequest, type EuromailClient } from "./client.js";
 import { annotationsFor, readOnlyMode, registerTools, runTool, tools, type ToolDef } from "./tools.js";
 
 // The published OpenAPI document. `npm run check:published` fails when it
@@ -38,31 +38,34 @@ function objectShape(schema: Schema | undefined): { props: Schema; required: str
   return found ? merged : undefined;
 }
 
+/** A string the pattern of an identifier accepts. */
+const SAMPLES = ["x", "6f1c1b6e-0000-4000-8000-00000000000a", "1766664000000-0"];
+
 /** A value for a zod type; `min` fills required fields only. */
 function sample(type: ZodTypeAny, min: boolean): unknown {
-  const def = type._def;
-  switch (def.typeName) {
-    case "ZodOptional":
-    case "ZodNullable":
+  const def = (type as any)._zod.def;
+  switch (def.type) {
+    case "optional":
+    case "nullable":
       return sample(def.innerType, min);
-    case "ZodString":
-      return "x";
-    case "ZodNumber":
+    case "string":
+      return SAMPLES.find((s) => type.safeParse(s).success);
+    case "number":
       return 1;
-    case "ZodBoolean":
+    case "boolean":
       return true;
-    case "ZodEnum":
-      return def.values[0];
-    case "ZodUnion":
+    case "enum":
+      return Object.values(def.entries)[0];
+    case "union":
       return sample(def.options[0], min);
-    case "ZodArray":
-      return [sample(def.type, min)];
-    case "ZodRecord":
+    case "array":
+      return [sample(def.element, min)];
+    case "record":
       return {};
-    case "ZodObject":
-      return sampleShape(def.shape(), min);
+    case "object":
+      return sampleShape(def.shape, min);
     default:
-      throw new Error(`sample(): unsupported zod type ${def.typeName}`);
+      throw new Error(`sample(): unsupported zod type ${def.type}`);
   }
 }
 
@@ -167,18 +170,18 @@ describe("agent mailbox sends", () => {
   const sends = [
     {
       name: "reply_to_message",
-      args: { mailbox_id: "mb", message_id: "msg", text_body: "Thanks" },
-      path: "/agent-mailboxes/mb/messages/msg/reply",
+      args: { mailbox_id: "a0000000-0000-4000-8000-000000000001", message_id: "a0000000-0000-4000-8000-000000000002", text_body: "Thanks" },
+      path: "/agent-mailboxes/a0000000-0000-4000-8000-000000000001/messages/a0000000-0000-4000-8000-000000000002/reply",
     },
     {
       name: "reply_to_thread",
-      args: { mailbox_id: "mb", thread_id: "th", text_body: "Thanks" },
-      path: "/agent-mailboxes/mb/threads/th/reply",
+      args: { mailbox_id: "a0000000-0000-4000-8000-000000000001", thread_id: "a0000000-0000-4000-8000-000000000003", text_body: "Thanks" },
+      path: "/agent-mailboxes/a0000000-0000-4000-8000-000000000001/threads/a0000000-0000-4000-8000-000000000003/reply",
     },
     {
       name: "send_mailbox_message",
-      args: { mailbox_id: "mb", to: "a@example.com", subject: "Hello", text_body: "Hi" },
-      path: "/agent-mailboxes/mb/messages",
+      args: { mailbox_id: "a0000000-0000-4000-8000-000000000001", to: "a@example.com", subject: "Hello", text_body: "Hi" },
+      path: "/agent-mailboxes/a0000000-0000-4000-8000-000000000001/messages",
     },
   ];
 
@@ -195,20 +198,9 @@ describe("agent mailbox sends", () => {
     });
   }
 
-  it("URL-encodes the path parameters of reply_to_thread and send_mailbox_message", () => {
-    assert.equal(
-      request("reply_to_thread", { mailbox_id: "a/b", thread_id: "a/b", text_body: "Hi" }).path,
-      "/agent-mailboxes/a%2Fb/threads/a%2Fb/reply"
-    );
-    assert.equal(
-      request("send_mailbox_message", { mailbox_id: "a/b", to: "x@example.com", subject: "S", text_body: "Hi" }).path,
-      "/agent-mailboxes/a%2Fb/messages"
-    );
-  });
-
   it("send_mailbox_message sends the recipients, subject, bodies and thread as given", () => {
     const req = request("send_mailbox_message", {
-      mailbox_id: "mb",
+      mailbox_id: "a0000000-0000-4000-8000-000000000001",
       to: "Ada <ada@example.com>",
       cc: ["bob@example.com"],
       subject: "Following up",
@@ -259,7 +251,7 @@ describe("runTool", () => {
       },
     };
     const result = await runTool(byName("reply_to_thread"), client(async () => sent), {
-      mailbox_id: "mb",
+      mailbox_id: "a0000000-0000-4000-8000-000000000001",
       thread_id: "t1",
       text_body: "Thanks",
     });
@@ -384,7 +376,7 @@ describe("input the API would not see", () => {
     ["send_email", { ...email, sendAt: "2027-01-01T00:00:00Z" }, "sendAt"],
     ["send_batch_emails", { emails: [{ ...email, sendAt: "2027-01-01T00:00:00Z" }] }, "sendAt"],
     ["send_email", { ...email, attachments: [{ filename: "a", content: "", content_type: "b", url: "c" }] }, "url"],
-    ["add_contacts", { list_id: "l", contacts: [{ email: "a@example.com", name: "Ada" }] }, "name"],
+    ["add_contacts", { list_id: "a0000000-0000-4000-8000-000000000004", contacts: [{ email: "a@example.com", name: "Ada" }] }, "name"],
     ["get_account", { verbose: true }, "verbose"],
   ] as Array<[string, Record<string, unknown>, string]>) {
     it(`${name} refuses the unknown field "${field}" and calls nothing`, async () => {
@@ -397,7 +389,7 @@ describe("input the API would not see", () => {
 
   it("add_contacts refuses a single email next to a list, which the API would ignore", async () => {
     const { requests, isError } = await callOverMcp("add_contacts", {
-      list_id: "l",
+      list_id: "a0000000-0000-4000-8000-000000000004",
       email: "a@example.com",
       contacts: [{ email: "b@example.com" }],
     });
@@ -424,21 +416,21 @@ describe("input the API would not see", () => {
     const send = tools.find((t) => t.name === "send_email")!.inputSchema;
     const batch = tools.find((t) => t.name === "send_batch_emails")!.inputSchema;
     assert.deepEqual(Object.keys(send).sort(), accepted);
-    assert.deepEqual(Object.keys((batch.emails as z.ZodArray<z.AnyZodObject>).element.shape).sort(), accepted);
+    assert.deepEqual(Object.keys((batch.emails as z.ZodArray<z.ZodObject>).element.shape).sort(), accepted);
   });
 });
 
 describe("taking mailbox messages one at a time", () => {
   it("get_next_message does not wait unless asked, and marks the message untrusted", async () => {
-    const { requests, text } = await callOverMcp("get_next_message", { mailbox_id: "mb" });
+    const { requests, text } = await callOverMcp("get_next_message", { mailbox_id: "a0000000-0000-4000-8000-000000000001" });
     assert.deepEqual(requests, [
-      { method: "GET", path: "/agent-mailboxes/mb/messages/next", query: { timeout: 0 }, emptyOn408: true },
+      { method: "GET", path: "/agent-mailboxes/a0000000-0000-4000-8000-000000000001/messages/next", query: { timeout: 0 }, emptyOn408: true, once: true },
     ]);
     assert.match(text, /^WARNING: untrusted external content/);
   });
 
   it("get_next_message refuses a wait longer than the request timeout allows", async () => {
-    const { requests, isError } = await callOverMcp("get_next_message", { mailbox_id: "mb", wait_seconds: 60 });
+    const { requests, isError } = await callOverMcp("get_next_message", { mailbox_id: "a0000000-0000-4000-8000-000000000001", wait_seconds: 60 });
     assert.equal(isError, true);
     assert.deepEqual(requests, []);
   });
@@ -446,12 +438,12 @@ describe("taking mailbox messages one at a time", () => {
   for (const action of ["ack", "nack"]) {
     it(`${action}_message sends the lease token`, async () => {
       const { requests } = await callOverMcp(`${action}_message`, {
-        mailbox_id: "mb",
-        message_id: "msg",
+        mailbox_id: "a0000000-0000-4000-8000-000000000001",
+        message_id: "a0000000-0000-4000-8000-000000000002",
         lease_token: "tok",
       });
       assert.deepEqual(requests, [
-        { method: "POST", path: `/agent-mailboxes/mb/messages/msg/${action}`, body: { lease_token: "tok" } },
+        { method: "POST", path: `/agent-mailboxes/a0000000-0000-4000-8000-000000000001/messages/a0000000-0000-4000-8000-000000000002/${action}`, body: { lease_token: "tok" } },
       ]);
     });
   }
@@ -461,22 +453,22 @@ describe("updates keep the fields the caller omits", () => {
   const cases = [
     {
       name: "update_contact_list",
-      path: "/contact-lists/x",
-      args: { id: "x", name: "New" },
+      path: "/contact-lists/a0000000-0000-4000-8000-000000000005",
+      args: { id: "a0000000-0000-4000-8000-000000000005", name: "New" },
       current: { name: "Old", description: "Customers", double_opt_in: true },
       sent: { name: "New", description: "Customers", double_opt_in: true },
     },
     {
       name: "update_template",
-      path: "/templates/x",
-      args: { id: "x", name: "T", subject: "S", html_body: "<p>new</p>" },
+      path: "/templates/a0000000-0000-4000-8000-000000000005",
+      args: { id: "a0000000-0000-4000-8000-000000000005", name: "T", subject: "S", html_body: "<p>new</p>" },
       current: { html_body: "<p>old</p>", text_body: "old", preheader: null },
       sent: { name: "T", subject: "S", html_body: "<p>new</p>", text_body: "old", preheader: null },
     },
     {
       name: "update_inbound_route",
-      path: "/inbound-routes/x",
-      args: { id: "x", pattern: "help@", match_type: "exact", priority: 0, is_active: true },
+      path: "/inbound-routes/a0000000-0000-4000-8000-000000000005",
+      args: { id: "a0000000-0000-4000-8000-000000000005", pattern: "help@", match_type: "exact", priority: 0, is_active: true },
       current: { webhook_url: "https://example.com/hook" },
       sent: {
         pattern: "help@",
@@ -500,18 +492,18 @@ describe("updates keep the fields the caller omits", () => {
 
   it("clears a field given as null, and skips the read when nothing is omitted", async () => {
     const { requests } = await callOverMcp("update_contact_list", {
-      id: "x",
+      id: "a0000000-0000-4000-8000-000000000005",
       name: "N",
       description: null,
       double_opt_in: false,
     });
     assert.deepEqual(requests, [
-      { method: "PUT", path: "/contact-lists/x", body: { name: "N", description: null, double_opt_in: false } },
+      { method: "PUT", path: "/contact-lists/a0000000-0000-4000-8000-000000000005", body: { name: "N", description: null, double_opt_in: false } },
     ]);
   });
 
   it("changes nothing when the current value cannot be read", async () => {
-    const { requests, isError } = await callOverMcp("update_contact_list", { id: "x", name: "N" });
+    const { requests, isError } = await callOverMcp("update_contact_list", { id: "a0000000-0000-4000-8000-000000000005", name: "N" });
     assert.equal(isError, true);
     assert.deepEqual(requests.map((r) => r.method), ["GET"]);
   });
@@ -526,7 +518,7 @@ describe("updates keep the fields the caller omits", () => {
         .map(([key]) => key);
       assert.deepEqual([...(def.keepOmitted?.fields ?? [])].sort(), optional.sort(), def.name);
       if (!def.keepOmitted) continue;
-      const read = def.keepOmitted.read({ id: "x" });
+      const read = def.keepOmitted.read({ id: "a0000000-0000-4000-8000-000000000005" });
       const op = findOperation(read.method, `/v1${read.path}`);
       const response = objectShape(op?.responses["200"].content["application/json"].schema);
       const returned = Object.keys(objectShape(response?.props.data)?.props ?? {});
@@ -541,7 +533,7 @@ describe("allowed values", () => {
     const described = (schema.properties.events.description as string).replace(/\s+/g, " ");
     const listed = described.match(/Event types to receive: (.*?insights\.generated)/)![1];
     const events = tools.find((t) => t.name === "create_webhook")!.inputSchema.events as z.ZodArray<
-      z.ZodEnum<[string, ...string[]]>
+      z.ZodEnum<Record<string, string>>
     >;
     assert.deepEqual([...events.element.options].sort(), listed.split(/, (?:and |or )?| (?:and|or) /).sort());
   });
@@ -583,4 +575,79 @@ describe("documentation", () => {
       );
     });
   }
+});
+
+describe("identifiers", () => {
+  const ID = "a0000000-0000-4000-8000-000000000005";
+
+  it("refuses an id that is not a UUID, before any request", async () => {
+    for (const id of ["..", "x", "", `${ID}/cancel`, `${ID}\n`]) {
+      const { isError, requests } = await callOverMcp("delete_template", { id });
+      assert.equal(isError, true, JSON.stringify(id));
+      assert.deepEqual(requests, []);
+    }
+    const { requests } = await callOverMcp("delete_template", { id: ID.toUpperCase() });
+    assert.equal(requests.length, 1);
+  });
+
+  it("takes the stream id of a dead letter, and nothing else", async () => {
+    assert.equal((await callOverMcp("delete_dead_letter", { id: "1766664000000-0" })).requests.length, 1);
+    assert.deepEqual((await callOverMcp("delete_dead_letter", { id: ".." })).requests, []);
+  });
+
+  it("does not let an email address lead to another path", async () => {
+    for (const email of [".", "..", ""]) {
+      const { isError, requests } = await callOverMcp("remove_contact", { list_id: ID, email });
+      assert.equal(isError, true, JSON.stringify(email));
+      assert.deepEqual(requests, []);
+    }
+    const { requests } = await callOverMcp("remove_suppression", { email: "a/../b@example.com" });
+    assert.equal((requests[0] as { path: string }).path, "/suppressions/a%2F..%2Fb%40example.com");
+  });
+
+  it("every path parameter is checked: no tool accepts dots alone", () => {
+    for (const def of tools) {
+      const args = sampleShape(def.inputSchema as Record<string, ZodTypeAny>, true);
+      for (const key of Object.keys(def.inputSchema).filter((k) => /(^|_)id$/.test(k))) {
+        assert.equal(z.object(def.inputSchema).safeParse({ ...args, [key]: ".." }).success, false, `${def.name}.${key}`);
+      }
+    }
+  });
+});
+
+describe("a call whose outcome is unknown", () => {
+  const ID = "a0000000-0000-4000-8000-000000000005";
+  const run = async (name: string, args: Record<string, unknown>, error: Error = new OutcomeUnknownError("Request timed out")) => {
+    const sent: ApiRequest[] = [];
+    const client = {
+      send: async (req: ApiRequest) => {
+        sent.push(req);
+        throw error;
+      },
+    } as unknown as EuromailClient;
+    const result = await runTool(tools.find((t) => t.name === name)!, client, args);
+    assert.equal(result.isError, true);
+    return { text: result.content[0].text as string, sent };
+  };
+  const mail = { from: "a@example.com", to: "b@example.com", subject: "S", text_body: "Hi" };
+
+  it("names the key to repeat a send with, also when the caller gave none", async () => {
+    const { text, sent } = await run("send_email", mail);
+    const key = (sent[0].body as { idempotency_key: string }).idempotency_key;
+    assert.match(key, /^mcp-[0-9a-f-]{36}$/);
+    assert.ok(text.includes(`idempotency_key "${key}"`), text);
+
+    const own = await run("send_email", { ...mail, idempotency_key: "order-42" });
+    assert.equal((own.sent[0].body as { idempotency_key: string }).idempotency_key, "order-42");
+    assert.ok(own.text.includes('idempotency_key "order-42"'), own.text);
+  });
+
+  it("does not advise repeating a batch without keys, or a change without looking", async () => {
+    assert.match((await run("send_batch_emails", { emails: [mail] })).text, /only if every email had its own idempotency_key/);
+    assert.match((await run("cancel_scheduled_email", { id: ID })).text, /Check the current state/);
+  });
+
+  it("adds nothing to an ordinary error", async () => {
+    assert.equal((await run("send_email", mail, new Error("API error 422: no"))).text, "Error: API error 422: no");
+  });
 });

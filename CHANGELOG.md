@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-25
+
+### Added
+
+- `cancel_scheduled_email`: cancel an email before its send time.
+- `get_mailbox_thread`, `list_message_attachments` and `test_webhook`.
+
+### Changed
+
+- Reads are repeated, up to three times, when the API is busy or the connection breaks. Sends and changes never are.
+- When the answer to a send or a change is lost, the error says that the outcome is unknown and what to do. Sends get an idempotency key if the caller gives none, and the error names it, so repeating the call can't send twice.
+- An error for too many requests says how long to wait.
+
+### Security
+
+- Ids must be UUIDs. Before, an id of `..` turned a call into one to another address of the API.
+- Updated dependencies, among them zod 4 and fixes for known vulnerabilities.
+
 ## [1.4.1] - 2026-12-25
 
 ### Security
