@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-25
+
+### Added
+
+- `get_next_message`, `ack_message` and `nack_message`: take one new message from an agent mailbox, then mark it dealt with or put it back. Until now nothing could mark a message read, so an assistant that checked for unread mail saw the messages it had answered again.
+- Annotations on every tool that say whether it only reads, changes or deletes something, or sends mail.
+- `EUROMAIL_READ_ONLY=true` offers only the tools that change nothing.
+- The README says which API key scopes fit which job.
+
 ## [1.2.0] - 2026-12-25
 
 ### Added

@@ -50,6 +50,21 @@ Cursor and other MCP clients take the same `command`, `args` and `env`.
 |----------|----------|---------|-------------|
 | `EUROMAIL_API_KEY` | Yes | | Your API key, sent as `Authorization: Bearer` |
 | `EUROMAIL_API_URL` | No | `https://api.euromail.dev` | API base URL |
+| `EUROMAIL_READ_ONLY` | No | `false` | `true` offers only the tools that change nothing |
+
+## Limiting what the assistant can do
+
+An API key without scopes can do everything your account can, including deleting domains. Give the assistant's key only the [scopes](https://euromail.dev/docs/guides/api-keys/#scopes) its job needs:
+
+| Job | Scopes |
+|-----|--------|
+| Answer mail in an agent mailbox | `mailbox:read`, `mailbox:write` |
+| Send email and follow its delivery | `emails:send`, `emails:read` |
+| Look up sent email, change nothing | `emails:read` |
+
+A tool whose scope is missing answers with an error that names the scope. The scopes are what the API enforces. `EUROMAIL_READ_ONLY=true` only hides tools from the assistant, so use it together with a scoped key.
+
+Every tool also tells the client whether it only reads, changes or deletes something, or sends mail. Clients can use that to decide when to ask you first.
 
 ## Tools
 
@@ -98,7 +113,10 @@ Every tool refuses a field it does not know and calls nothing, so a misspelled f
 ### Agent mailboxes
 - `create_mailbox`, `list_mailboxes`
 - `read_mailbox_messages`, `search_mailbox`, `list_mailbox_threads`
+- `get_next_message`, `ack_message`, `nack_message`: work through new mail one message at a time
 - `reply_to_message`, `reply_to_thread`, `send_mailbox_message`
+
+An assistant that answers mail should take each message with `get_next_message`, reply, and then call `ack_message` with the `lease_token` it got. No other `get_next_message` call gets that message for 5 minutes, and an acknowledged message does not come back. If the assistant fails halfway, the message returns to the queue. `read_mailbox_messages` only looks: it never marks a message read.
 
 The three send tools take an optional idempotency key, as in this `reply_to_message` call:
 
