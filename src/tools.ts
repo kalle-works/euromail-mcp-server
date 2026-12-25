@@ -94,7 +94,7 @@ function messageTool<S extends ZodRawShape>(def: {
       include_source: z
         .boolean()
         .optional()
-        .describe("Also return the HTML body, raw headers and every other stored field. Can be large. Usually omit."),
+        .describe("Also return the HTML body, cut to max_body_chars, the raw headers and every other stored field. Can be large. Usually omit."),
     },
     request: ({ max_body_chars, include_source, ...args }) => def.request(args as z.infer<z.ZodObject<S>>),
   };
@@ -823,6 +823,8 @@ export const tools: ToolDef[] = [
       path: `/agent-mailboxes/${seg(mailbox_id)}/messages/${seg(message_id)}/reply`,
       body,
     }),
+    // The answer repeats the subject, which the other side wrote.
+    untrusted: true,
   }),
   tool({
     name: "reply_to_thread",
@@ -841,6 +843,8 @@ export const tools: ToolDef[] = [
       path: `/agent-mailboxes/${seg(mailbox_id)}/threads/${seg(thread_id)}/reply`,
       body,
     }),
+    // The answer repeats the subject, which the other side wrote.
+    untrusted: true,
   }),
   tool({
     name: "send_mailbox_message",
