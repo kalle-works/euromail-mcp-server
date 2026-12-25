@@ -17,6 +17,8 @@ export interface ApiRequest {
   body?: unknown;
   /** `text` returns the raw body (CSV export) instead of parsing JSON. */
   response?: "json" | "text";
+  /** The API answers 408 when a mailbox has no message to give; that is an empty result, not a failure. */
+  emptyOn408?: boolean;
 }
 
 export class EuromailClient {
@@ -76,11 +78,22 @@ export class EuromailClient {
     }
 
     if (!res.ok) {
-      throw new Error(`API error ${res.status}: ${describeError(await res.text())}`);
+      const text = await res.text();
+      // Check the code too: a proxy in between can answer 408 for its own reasons.
+      if (req.emptyOn408 && res.status === 408 && errorCode(text) === "NO_MESSAGE") return { data: null };
+      throw new Error(`API error ${res.status}: ${describeError(text)}`);
     }
     if (res.status === 204) return { success: true };
     if (req.response === "text") return res.text();
     return res.json();
+  }
+}
+
+function errorCode(text: string): string | undefined {
+  try {
+    return (JSON.parse(text) as { error?: { code?: string } }).error?.code;
+  } catch {
+    return undefined;
   }
 }
 

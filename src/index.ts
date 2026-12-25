@@ -11,10 +11,12 @@ import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { EuromailClient } from "./client.js";
-import { registerTools } from "./tools.js";
+import { readOnlyMode, registerTools } from "./tools.js";
 
 let client: EuromailClient;
+let readOnly: boolean;
 try {
+  readOnly = readOnlyMode();
   client = new EuromailClient();
 } catch (err) {
   console.error(err instanceof Error ? err.message : String(err));
@@ -26,7 +28,7 @@ const { version } = JSON.parse(
 ) as { version: string };
 
 const server = new McpServer({ name: "euromail", version });
-registerTools(server, client);
+registerTools(server, client, { readOnly });
 
 await server.connect(new StdioServerTransport());
-console.error("EuroMail MCP server running on stdio");
+console.error("EuroMail MCP server running on stdio" + (readOnly ? " (read-only)" : ""));

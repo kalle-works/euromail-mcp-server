@@ -6,7 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z, type ZodTypeAny } from "zod";
 import type { ApiRequest, EuromailClient } from "./client.js";
-import { registerTools, runTool, tools, type ToolDef } from "./tools.js";
+import { annotationsFor, readOnlyMode, registerTools, runTool, tools, type ToolDef } from "./tools.js";
 
 // The published OpenAPI document. `npm run check:published` fails when it
 // differs from what the API serves; `-- --write` refreshes it.
@@ -277,6 +277,77 @@ describe("runTool", () => {
   });
 });
 
+describe("annotations and read-only mode", () => {
+  /** The tools a client sees, over a real MCP connection. */
+  async function listed(options: { readOnly?: boolean } = {}) {
+    const server = new McpServer({ name: "euromail", version: "0" });
+    registerTools(server, {} as EuromailClient, options);
+    const mcp = new Client({ name: "test", version: "0" });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverSide), mcp.connect(clientSide)]);
+    try {
+      return (await mcp.listTools()).tools;
+    } finally {
+      await mcp.close();
+    }
+  }
+
+  it("clients see every hint on every tool", async () => {
+    const seen = await listed();
+    assert.equal(seen.length, tools.length);
+    for (const t of seen) {
+      for (const hint of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const) {
+        assert.equal(typeof t.annotations?.[hint], "boolean", `${t.name} has no ${hint}`);
+      }
+    }
+  });
+
+  it("the effect fits the HTTP method", () => {
+    for (const def of tools) {
+      const { method } = build(def, true);
+      // validate_email reads through a POST; get_next_message is a GET that takes the message.
+      if (def.name === "validate_email") assert.equal(def.effect, "read");
+      else if (def.name === "get_next_message") assert.notEqual(def.effect, "read");
+      else assert.equal(def.effect === "read", method === "GET", `${def.name}: ${def.effect} by ${method}`);
+      if (method === "DELETE") assert.equal(def.effect, "delete", def.name);
+      if (method === "PUT") assert.equal(def.effect, "change", def.name);
+    }
+  });
+
+  it("every tool that can send mail is marked destructive and not repeatable", () => {
+    const senders = tools.filter((t) => t.effect === "send").map((t) => t.name);
+    assert.deepEqual(senders.sort(), [
+      "add_contacts", // a list can have a welcome email
+      "reply_to_message",
+      "reply_to_thread",
+      "retry_dead_letter",
+      "send_batch_emails",
+      "send_email",
+      "send_mailbox_message",
+    ]);
+    for (const def of tools.filter((t) => t.effect === "send")) {
+      const hints = annotationsFor(def);
+      assert.equal(hints.destructiveHint, true);
+      assert.equal(hints.idempotentHint, false);
+    }
+  });
+
+  it("read-only mode offers only tools that change nothing", async () => {
+    const names = (await listed({ readOnly: true })).map((t) => t.name);
+    assert.ok(names.includes("list_emails"));
+    assert.deepEqual(names, tools.filter((t) => t.effect === "read").map((t) => t.name));
+    for (const name of ["send_email", "delete_domain", "update_template", "get_next_message"]) {
+      assert.ok(!names.includes(name), name);
+    }
+  });
+
+  it("reads EUROMAIL_READ_ONLY, and refuses a value it does not understand", () => {
+    for (const on of ["true", "1", "TRUE"]) assert.equal(readOnlyMode({ EUROMAIL_READ_ONLY: on }), true);
+    for (const off of [undefined, "", "false", "0"]) assert.equal(readOnlyMode({ EUROMAIL_READ_ONLY: off }), false);
+    assert.throws(() => readOnlyMode({ EUROMAIL_READ_ONLY: "yes please" }), /must be true or false/);
+  });
+});
+
 /** Calls a tool through a real MCP server, recording the API requests it makes. */
 async function callOverMcp(
   name: string,
@@ -353,6 +424,35 @@ describe("input the API would not see", () => {
     assert.deepEqual(Object.keys(send).sort(), accepted);
     assert.deepEqual(Object.keys((batch.emails as z.ZodArray<z.AnyZodObject>).element.shape).sort(), accepted);
   });
+});
+
+describe("taking mailbox messages one at a time", () => {
+  it("get_next_message does not wait unless asked, and marks the message untrusted", async () => {
+    const { requests, text } = await callOverMcp("get_next_message", { mailbox_id: "mb" });
+    assert.deepEqual(requests, [
+      { method: "GET", path: "/agent-mailboxes/mb/messages/next", query: { timeout: 0 }, emptyOn408: true },
+    ]);
+    assert.match(text, /^WARNING: untrusted external email content/);
+  });
+
+  it("get_next_message refuses a wait longer than the request timeout allows", async () => {
+    const { requests, isError } = await callOverMcp("get_next_message", { mailbox_id: "mb", wait_seconds: 60 });
+    assert.equal(isError, true);
+    assert.deepEqual(requests, []);
+  });
+
+  for (const action of ["ack", "nack"]) {
+    it(`${action}_message sends the lease token`, async () => {
+      const { requests } = await callOverMcp(`${action}_message`, {
+        mailbox_id: "mb",
+        message_id: "msg",
+        lease_token: "tok",
+      });
+      assert.deepEqual(requests, [
+        { method: "POST", path: `/agent-mailboxes/mb/messages/msg/${action}`, body: { lease_token: "tok" } },
+      ]);
+    });
+  }
 });
 
 describe("updates keep the fields the caller omits", () => {
@@ -468,7 +568,7 @@ describe("documentation", () => {
       const mentioned = new Set(
         [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]).filter((n) => !n.startsWith("euromail_"))
       );
-      const toolLike = [...mentioned].filter((n) => !["double_opt_in"].includes(n));
+      const toolLike = [...mentioned].filter((n) => !["double_opt_in", "lease_token"].includes(n));
       assert.deepEqual(
         names.filter((n) => !mentioned.has(n)),
         [],

@@ -90,6 +90,23 @@ describe("EuromailClient", () => {
     assert.equal(fn.mock.callCount(), 1);
   });
 
+  it("returns no message for the 408 of an empty mailbox, and only for that", async () => {
+    const poll = { method: "GET", path: "/agent-mailboxes/mb/messages/next", emptyOn408: true } as const;
+    const answer = (code: string) =>
+      mockFetch({ ok: false, status: 408, text: async () => JSON.stringify({ error: { code, message: "m" } }) });
+
+    answer("NO_MESSAGE");
+    assert.deepEqual(await new EuromailClient(env).send(poll), { data: null });
+    mock.restoreAll();
+
+    answer("OTHER");
+    await assert.rejects(() => new EuromailClient(env).send(poll), /API error 408/);
+    mock.restoreAll();
+
+    mockFetch({ ok: false, status: 408, text: async () => "Request Timeout" });
+    await assert.rejects(() => new EuromailClient(env).send(poll), /API error 408: Request Timeout/);
+  });
+
   it("surfaces a non-JSON error body as is", async () => {
     mockFetch({ ok: false, status: 502, text: async () => "Bad gateway" });
     await assert.rejects(

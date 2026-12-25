@@ -8,12 +8,12 @@
     "url": "https://github.com/kalle-works/euromail-mcp-server",
     "source": "github"
   },
-  "version": "1.2.0",
+  "version": "1.3.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@euromail/mcp-server",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "transport": {
         "type": "stdio"
       },
@@ -29,6 +29,12 @@
           "description": "API base URL",
           "isRequired": false,
           "default": "https://api.euromail.dev"
+        },
+        {
+          "name": "EUROMAIL_READ_ONLY",
+          "description": "Set to true to offer only the tools that change nothing",
+          "isRequired": false,
+          "default": "false"
         }
       ]
     }
