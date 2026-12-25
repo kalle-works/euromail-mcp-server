@@ -96,3 +96,46 @@ jobs:
           echo "Publishing $LOCAL"
           unset NODE_AUTH_TOKEN
           npx -y npm@11.12.1 publish --access public
+
+  registry:
+    name: Publish to the MCP Registry
+    needs: publish
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: mcp-registry-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # Proves to the registry that this repository owns io.github.kalle-works/*.
+      id-token: write
+    env:
+      PUBLISHER_VERSION: v1.8.1
+      PUBLISHER_SHA256: a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Publish if the version is not listed
+        run: |
+          NAME=$(jq -r .name server.json)
+          VERSION=$(jq -r .version server.json)
+          # The registry refuses a version it already has, so ask first.
+          LISTED=$(curl -sSf --retry 5 --retry-all-errors --get \
+            --data-urlencode "search=$NAME" --data-urlencode "limit=100" \
+            https://registry.modelcontextprotocol.io/v0/servers |
+            jq --arg n "$NAME" --arg v "$VERSION" \
+              '[.servers[].server | select(.name == $n and .version == $v)] | length')
+          if [ "$LISTED" != "0" ]; then
+            echo "$NAME $VERSION is already listed, skipping."
+            exit 0
+          fi
+          curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/publisher.tar.gz" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/$PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$PUBLISHER_SHA256  $RUNNER_TEMP/publisher.tar.gz" | sha256sum --check
+          tar xzf "$RUNNER_TEMP/publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          # npm can take a moment to serve a version it has just accepted.
+          for attempt in 1 2 3 4 5; do
+            "$RUNNER_TEMP/mcp-publisher" publish && exit 0
+            sleep $((attempt * 15))
+          done
+          exit 1
