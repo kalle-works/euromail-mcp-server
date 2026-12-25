@@ -1,9 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z, type ZodTypeAny } from "zod";
-import { EuromailClient } from "./client.js";
-import { runTool, tools, type ToolDef } from "./tools.js";
+import type { ApiRequest, EuromailClient } from "./client.js";
+import { registerTools, runTool, tools, type ToolDef } from "./tools.js";
 
 // The published OpenAPI document. `npm run check:published` fails when it
 // differs from what the API serves; `-- --write` refreshes it.
@@ -40,6 +43,7 @@ function sample(type: ZodTypeAny, min: boolean): unknown {
   const def = type._def;
   switch (def.typeName) {
     case "ZodOptional":
+    case "ZodNullable":
       return sample(def.innerType, min);
     case "ZodString":
       return "x";
@@ -113,8 +117,12 @@ function assertRequiredKeys(value: unknown, schema: Schema | undefined, where: s
   }
 }
 
+// Fields a tool refuses together: the full sample leaves these out.
+const EXCLUSIVE: Record<string, string[]> = { add_contacts: ["email", "metadata"] };
+
 function build(def: ToolDef, min: boolean) {
   const args = sampleShape(def.inputSchema as Record<string, ZodTypeAny>, min);
+  if (!min) for (const field of EXCLUSIVE[def.name] ?? []) delete args[field];
   return def.request(z.object(def.inputSchema).parse(args));
 }
 
@@ -266,6 +274,186 @@ describe("runTool", () => {
       { mailbox_id: "m1" }
     );
     assert.match(result.content[0].text, /^WARNING: untrusted external email content/);
+  });
+});
+
+/** Calls a tool through a real MCP server, recording the API requests it makes. */
+async function callOverMcp(
+  name: string,
+  args: Record<string, unknown>,
+  respond: (req: ApiRequest) => unknown = () => ({ data: {} })
+) {
+  const requests: ApiRequest[] = [];
+  const api = {
+    send: async (req: ApiRequest) => {
+      requests.push(req);
+      return respond(req);
+    },
+  } as unknown as EuromailClient;
+  const server = new McpServer({ name: "euromail", version: "0" });
+  registerTools(server, api);
+  const mcp = new Client({ name: "test", version: "0" });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverSide), mcp.connect(clientSide)]);
+  try {
+    const result = await mcp.callTool({ name, arguments: args });
+    const text = (result.content as Array<{ text: string }>)[0].text;
+    return { requests, isError: result.isError === true, text };
+  } finally {
+    await mcp.close();
+  }
+}
+
+describe("input the API would not see", () => {
+  const email = { from: "a@example.com", to: "b@example.com", subject: "S", text_body: "T" };
+
+  for (const [name, args, field] of [
+    ["send_email", { ...email, sendAt: "2027-01-01T00:00:00Z" }, "sendAt"],
+    ["send_batch_emails", { emails: [{ ...email, sendAt: "2027-01-01T00:00:00Z" }] }, "sendAt"],
+    ["send_email", { ...email, attachments: [{ filename: "a", content: "", content_type: "b", url: "c" }] }, "url"],
+    ["add_contacts", { list_id: "l", contacts: [{ email: "a@example.com", name: "Ada" }] }, "name"],
+    ["get_account", { verbose: true }, "verbose"],
+  ] as Array<[string, Record<string, unknown>, string]>) {
+    it(`${name} refuses the unknown field "${field}" and calls nothing`, async () => {
+      const { requests, isError, text } = await callOverMcp(name, args);
+      assert.equal(isError, true);
+      assert.match(text, new RegExp(field));
+      assert.deepEqual(requests, []);
+    });
+  }
+
+  it("add_contacts refuses a single email next to a list, which the API would ignore", async () => {
+    const { requests, isError } = await callOverMcp("add_contacts", {
+      list_id: "l",
+      email: "a@example.com",
+      contacts: [{ email: "b@example.com" }],
+    });
+    assert.equal(isError, true);
+    assert.deepEqual(requests, []);
+  });
+
+  it("send_batch_emails passes the schedule, copies, reply address, attachments and key on", async () => {
+    const full = {
+      ...email,
+      send_at: "2027-01-01T00:00:00Z",
+      cc: ["c@example.com"],
+      reply_to: "r@example.com",
+      attachments: [{ filename: "a.txt", content: "QQ==", content_type: "text/plain" }],
+      idempotency_key: "k1",
+    };
+    const { requests } = await callOverMcp("send_batch_emails", { emails: [full] });
+    assert.deepEqual(requests[0].body, { emails: [full] });
+  });
+
+  it("the send tools offer every field the API accepts", () => {
+    const body = spec.paths["/v1/emails"].post.requestBody.content["application/json"].schema;
+    const accepted = Object.keys(objectShape(body)!.props).sort();
+    const send = tools.find((t) => t.name === "send_email")!.inputSchema;
+    const batch = tools.find((t) => t.name === "send_batch_emails")!.inputSchema;
+    assert.deepEqual(Object.keys(send).sort(), accepted);
+    assert.deepEqual(Object.keys((batch.emails as z.ZodArray<z.AnyZodObject>).element.shape).sort(), accepted);
+  });
+});
+
+describe("updates keep the fields the caller omits", () => {
+  const cases = [
+    {
+      name: "update_contact_list",
+      path: "/contact-lists/x",
+      args: { id: "x", name: "New" },
+      current: { name: "Old", description: "Customers", double_opt_in: true },
+      sent: { name: "New", description: "Customers", double_opt_in: true },
+    },
+    {
+      name: "update_template",
+      path: "/templates/x",
+      args: { id: "x", name: "T", subject: "S", html_body: "<p>new</p>" },
+      current: { html_body: "<p>old</p>", text_body: "old", preheader: null },
+      sent: { name: "T", subject: "S", html_body: "<p>new</p>", text_body: "old", preheader: null },
+    },
+    {
+      name: "update_inbound_route",
+      path: "/inbound-routes/x",
+      args: { id: "x", pattern: "help@", match_type: "exact", priority: 0, is_active: true },
+      current: { webhook_url: "https://example.com/hook" },
+      sent: {
+        pattern: "help@",
+        match_type: "exact",
+        priority: 0,
+        is_active: true,
+        webhook_url: "https://example.com/hook",
+      },
+    },
+  ];
+
+  for (const c of cases) {
+    it(c.name, async () => {
+      const { requests } = await callOverMcp(c.name, c.args, () => ({ data: c.current }));
+      assert.deepEqual(requests, [
+        { method: "GET", path: c.path },
+        { method: "PUT", path: c.path, body: c.sent },
+      ]);
+    });
+  }
+
+  it("clears a field given as null, and skips the read when nothing is omitted", async () => {
+    const { requests } = await callOverMcp("update_contact_list", {
+      id: "x",
+      name: "N",
+      description: null,
+      double_opt_in: false,
+    });
+    assert.deepEqual(requests, [
+      { method: "PUT", path: "/contact-lists/x", body: { name: "N", description: null, double_opt_in: false } },
+    ]);
+  });
+
+  it("changes nothing when the current value cannot be read", async () => {
+    const { requests, isError } = await callOverMcp("update_contact_list", { id: "x", name: "N" });
+    assert.equal(isError, true);
+    assert.deepEqual(requests.map((r) => r.method), ["GET"]);
+  });
+
+  it("every optional field of a PUT is kept, or left as it is by the API", () => {
+    // The API itself keeps skip_spam_webhooks when it is omitted.
+    const keptByApi = ["skip_spam_webhooks"];
+    for (const def of tools) {
+      if (build(def, true).method !== "PUT") continue;
+      const optional = Object.entries(def.inputSchema as Record<string, ZodTypeAny>)
+        .filter(([key, type]) => type.isOptional() && !keptByApi.includes(key))
+        .map(([key]) => key);
+      assert.deepEqual([...(def.keepOmitted?.fields ?? [])].sort(), optional.sort(), def.name);
+      if (!def.keepOmitted) continue;
+      const read = def.keepOmitted.read({ id: "x" });
+      const op = findOperation(read.method, `/v1${read.path}`);
+      const response = objectShape(op?.responses["200"].content["application/json"].schema);
+      const returned = Object.keys(objectShape(response?.props.data)?.props ?? {});
+      for (const field of optional) assert.ok(returned.includes(field), `${def.name}: GET does not return ${field}`);
+    }
+  });
+});
+
+describe("allowed values", () => {
+  it("webhook events are the ones the API lists", () => {
+    const schema = resolve(spec.paths["/v1/webhooks"].post.requestBody.content["application/json"].schema);
+    const described = (schema.properties.events.description as string).replace(/\s+/g, " ");
+    const listed = described.match(/Event types to receive: (.*?insights\.generated)/)![1];
+    const events = tools.find((t) => t.name === "create_webhook")!.inputSchema.events as z.ZodArray<
+      z.ZodEnum<[string, ...string[]]>
+    >;
+    assert.deepEqual([...events.element.options].sort(), listed.split(/, (?:and |or )?| (?:and|or) /).sort());
+  });
+
+  it("list_emails does not offer delivered, a status no email gets", async () => {
+    const { isError, requests } = await callOverMcp("list_emails", { status: "delivered" });
+    assert.equal(isError, true);
+    assert.deepEqual(requests, []);
+  });
+
+  it("add_suppression does not offer bounce, which the API fails on", async () => {
+    const { isError, requests } = await callOverMcp("add_suppression", { email_address: "a@example.com", reason: "bounce" });
+    assert.equal(isError, true);
+    assert.deepEqual(requests, []);
   });
 });
 

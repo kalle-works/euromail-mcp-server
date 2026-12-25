@@ -53,9 +53,11 @@ Cursor and other MCP clients take the same `command`, `args` and `env`.
 
 ## Tools
 
+Every tool refuses a field it does not know and calls nothing, so a misspelled field is an error rather than a missing setting. The update tools keep the optional fields you leave out; pass `null` to clear a text field.
+
 ### Emails
 - `send_email`: send one email, with a body or a template
-- `send_batch_emails`: send up to 100 emails in one request
+- `send_batch_emails`: send up to 500 emails in one request
 - `get_email`: get an email and its delivery status
 - `list_emails`: list emails, filtered by status and date
 - `validate_email`: check syntax, DNS and deliverability of an address

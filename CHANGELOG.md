@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-25
+
+### Added
+
+- `send_email` and `send_batch_emails` take every field the API accepts. New on both: attachments, headers, metadata, stream, tracking and transactional. New on batch emails: cc, bcc, reply_to, send_at and idempotency_key.
+- `create_inbound_route` and `update_inbound_route` take `skip_spam_webhooks`.
+
+### Changed
+
+- Every tool refuses fields it does not know. They used to be dropped without a word, so a batch email with `send_at` went out at once.
+- Email status, webhook event types and suppression reasons are fixed lists. `list_emails` no longer suggests `delivered`, a status no email gets (`sent` means the recipient's server accepted it), and `add_suppression` no longer suggests `bounce`, which the API fails on.
+- `add_contacts` refuses `email` together with `contacts`. The API ignored the single address.
+
+### Fixed
+
+- `update_contact_list`, `update_template` and `update_inbound_route` keep the optional fields you leave out. Renaming a contact list used to turn its double opt-in off, and changing a route's pattern removed its webhook.
+- Descriptions now give the batch limit (500), the date format of `list_emails` and the inbound pattern rules.
+
 ## [1.1.1] - 2026-12-24
 
 ### Added
