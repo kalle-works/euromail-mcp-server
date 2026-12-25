@@ -663,6 +663,13 @@
               "null"
             ]
           },
+          "idempotency_key": {
+            "description": "Optional idempotency key, at most 255 bytes; a blank one counts as\nnone. A repeat with the same key\nand the same request within seven days returns the first broadcast's\noperation and sends nothing. The same key with a different request is\nrefused with 409.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reply_to": {
             "description": "Where replies go: one address, with or without a display name,\nchecked as the `reply_to` of `POST /v1/emails` is. Several addresses\nare refused; a name that breaks the rules is left out and every copy\nis sent with the bare address.",
             "type": [
