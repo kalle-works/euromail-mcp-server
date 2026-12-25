@@ -49,10 +49,12 @@ if (process.argv.includes("--write")) {
 
 if (process.argv.includes("--guide")) {
   const html = await fetchText(GUIDE_URL);
+  // The guide may also name inputs and result fields.
+  const fields = new Set(["double_opt_in", "text_from_html", ...tools.flatMap((t) => Object.keys(t.inputSchema))]);
   const mentioned = new Set(
     [...html.matchAll(/<code>([a-z]+(?:_[a-z]+)+)<\/code>/g)]
       .map((m) => m[1])
-      .filter((n) => !n.startsWith("euromail_") && n !== "double_opt_in")
+      .filter((n) => !n.startsWith("euromail_") && !fields.has(n))
   );
   const names = tools.map((t) => t.name);
   const missing = names.filter((n) => !mentioned.has(n));
