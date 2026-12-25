@@ -11848,6 +11848,20 @@
     "/v1/emails/broadcast": {
       "post": {
         "operationId": "send_broadcast",
+        "parameters": [
+          {
+            "description": "One ASCII key of up to 255 bytes, without commas or surrounding whitespace. A repeat of the same broadcast within seven days returns the first one's operation and sends nothing. Must match idempotency_key if both are supplied.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -11867,7 +11881,7 @@
                 }
               }
             },
-            "description": "Broadcast accepted for delivery"
+            "description": "Broadcast accepted for delivery, or already accepted under this idempotency key"
           },
           "401": {
             "content": {
@@ -11888,6 +11902,16 @@
               }
             },
             "description": "Contact list not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The idempotency key was already used for a different broadcast"
           },
           "422": {
             "content": {
