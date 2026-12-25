@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-25
+
+### Added
+
+- `max_body_chars` and `include_source` on the tools that return received mail.
+
+### Changed
+
+- Tools that return received mail leave out the HTML body, raw headers and other technical fields, and cut long bodies: to 1,000 characters each in a list, 20,000 for one message. A page of 20 messages could be hundreds of kilobytes, more than many assistants can take in. `include_source` returns every field as before.
+- An HTML-only message comes as text, in `text_from_html`.
+
+### Security
+
+- A received message could contain the tag that ends the untrusted part of a result and so pass the rest of its text off as trusted. The tags now carry a random id made for each result, and look-alike tags inside the text are defused.
+- `list_contacts`, `get_email`, `list_emails` and `list_dead_letters` mark their results as untrusted too. Signup form data and mail server replies are written by outsiders.
+
 ## [1.3.0] - 2026-12-25
 
 ### Added

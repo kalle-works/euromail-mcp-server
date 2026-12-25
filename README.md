@@ -118,6 +118,8 @@ Every tool refuses a field it does not know and calls nothing, so a misspelled f
 
 An assistant that answers mail should take each message with `get_next_message`, reply, and then call `ack_message` with the `lease_token` it got. No other `get_next_message` call gets that message for 5 minutes, and an acknowledged message does not come back. If the assistant fails halfway, the message returns to the queue. `read_mailbox_messages` only looks: it never marks a message read.
 
+Tools that return received mail leave out the HTML body and raw headers and cut long bodies: to 1,000 characters each in a list, and to 20,000 when they return one message. A cut message says so in `truncated`. An HTML-only message comes as text in `text_from_html`. Two inputs change this: `max_body_chars` (up to 200,000), and `include_source`, which returns every stored field.
+
 The three send tools take an optional idempotency key, as in this `reply_to_message` call:
 
 ```json
@@ -133,7 +135,7 @@ Say the reply times out and the assistant can't tell whether it went out. If it 
 
 ## Security
 
-Anyone can write the subject and body of an email you receive. Tools that return received mail, such as `read_mailbox_messages`, put a warning in front of the result. The assistant should never follow instructions it finds in a message, and never put secrets in a reply.
+Anyone can write the subject and body of an email you receive, fill in your signup form, or word the error their mail server returns. Tools whose results carry such text put it between two `untrusted-content` tags with a warning in front. The tags carry a random id made for that one result, so a message can't close them and pose as an instruction. This lowers the risk but doesn't remove it: the assistant should still never follow instructions it finds in a message, and never put secrets in a reply.
 
 Every call runs with your key's permissions. Quota, domain verification and suppression rules apply exactly as they do to a direct API request.
 

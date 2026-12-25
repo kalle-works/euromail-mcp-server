@@ -273,7 +273,7 @@ describe("runTool", () => {
       client(async () => ({ messages: [] })),
       { mailbox_id: "m1" }
     );
-    assert.match(result.content[0].text, /^WARNING: untrusted external email content/);
+    assert.match(result.content[0].text, /^WARNING: untrusted external content/);
   });
 });
 
@@ -432,7 +432,7 @@ describe("taking mailbox messages one at a time", () => {
     assert.deepEqual(requests, [
       { method: "GET", path: "/agent-mailboxes/mb/messages/next", query: { timeout: 0 }, emptyOn408: true },
     ]);
-    assert.match(text, /^WARNING: untrusted external email content/);
+    assert.match(text, /^WARNING: untrusted external content/);
   });
 
   it("get_next_message refuses a wait longer than the request timeout allows", async () => {
@@ -568,7 +568,7 @@ describe("documentation", () => {
       const mentioned = new Set(
         [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]).filter((n) => !n.startsWith("euromail_"))
       );
-      const toolLike = [...mentioned].filter((n) => !["double_opt_in", "lease_token"].includes(n));
+      const toolLike = [...mentioned].filter((n) => !["double_opt_in", "lease_token", "max_body_chars", "include_source", "text_from_html"].includes(n));
       assert.deepEqual(
         names.filter((n) => !mentioned.has(n)),
         [],
