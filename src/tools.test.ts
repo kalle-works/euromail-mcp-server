@@ -264,7 +264,9 @@ describe("runTool", () => {
       text_body: "Thanks",
     });
     assert.equal(result.isError, undefined);
-    assert.deepEqual(JSON.parse(result.content[0].text), sent);
+    // Fenced, as the subject repeats what the other side wrote.
+    const json = result.content[0].text.split("\n").slice(3, -1).join("\n");
+    assert.deepEqual(JSON.parse(json), sent);
   });
 
   it("marks mailbox message content as untrusted", async () => {

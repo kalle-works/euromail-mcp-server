@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-12-25
+
+### Security
+
+- `reply_to_message` and `reply_to_thread` mark their results as untrusted: the answer repeats the subject, which the other side wrote.
+
+### Fixed
+
+- The README and the 1.4.0 notes said `include_source` returns every field whole. The HTML body is cut to `max_body_chars` too.
+
 ## [1.4.0] - 2026-12-25
 
 ### Added
@@ -13,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Tools that return received mail leave out the HTML body, raw headers and other technical fields, and cut long bodies: to 1,000 characters each in a list, 20,000 for one message. A page of 20 messages could be hundreds of kilobytes, more than many assistants can take in. `include_source` returns every field as before.
+- Tools that return received mail leave out the HTML body, raw headers and other technical fields, and cut long bodies: to 1,000 characters each in a list, 20,000 for one message. A page of 20 messages could be hundreds of kilobytes, more than many assistants can take in. `include_source` returns every field; the HTML body is still cut to `max_body_chars`.
 - An HTML-only message comes as text, in `text_from_html`.
 
 ### Security

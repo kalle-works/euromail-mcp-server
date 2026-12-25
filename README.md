@@ -118,7 +118,7 @@ Every tool refuses a field it does not know and calls nothing, so a misspelled f
 
 An assistant that answers mail should take each message with `get_next_message`, reply, and then call `ack_message` with the `lease_token` it got. No other `get_next_message` call gets that message for 5 minutes, and an acknowledged message does not come back. If the assistant fails halfway, the message returns to the queue. `read_mailbox_messages` only looks: it never marks a message read.
 
-Tools that return received mail leave out the HTML body and raw headers and cut long bodies: to 1,000 characters each in a list, and to 20,000 when they return one message. A cut message says so in `truncated`. An HTML-only message comes as text in `text_from_html`. Two inputs change this: `max_body_chars` (up to 200,000), and `include_source`, which returns every stored field.
+Tools that return received mail leave out the HTML body and raw headers and cut long bodies: to 1,000 characters each in a list, and to 20,000 when they return one message. A cut message says so in `truncated`. An HTML-only message comes as text in `text_from_html`. Two inputs change this: `max_body_chars` (up to 200,000), and `include_source`, which also returns the HTML body, raw headers and every other stored field. The HTML body is cut to `max_body_chars` as well.
 
 The three send tools take an optional idempotency key, as in this `reply_to_message` call:
 

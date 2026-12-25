@@ -27,9 +27,9 @@ describe("the fence around untrusted text", () => {
     assert.notEqual(fenceUntrusted("{}"), fenceUntrusted("{}"));
   });
 
-  for (const name of ["list_contacts", "get_email", "list_emails", "list_dead_letters"]) {
+  for (const name of ["reply_to_message", "reply_to_thread", "list_contacts", "get_email", "list_emails", "list_dead_letters"]) {
     it(`${name} is fenced, since outsiders write part of it`, async () => {
-      const { tag } = await call(name, { data: [] }, { list_id: "l", id: "e" });
+      const { tag } = await call(name, { data: [] }, { list_id: "l", id: "e", message_id: "m", thread_id: "t" });
       assert.ok(tag);
     });
   }
