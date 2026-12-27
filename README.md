@@ -200,7 +200,7 @@ Releases publish to npm from CI when the version in `package.json` changes, usin
 
 ### The hosted server
 
-`src/http.ts` serves the same tools over HTTP for apps that a person signs in to, such as Claude and ChatGPT on the web. It keeps no data and no key: every request carries the app's own access token, and the [API](https://euromail.dev/docs/) says what the token may do. EuroMail runs it from the image that CI pushes to `ghcr.io/kalle-works/euromail-mcp-server` for each new version.
+`src/http.ts` serves the same tools over HTTP for apps that a person signs in to, such as Claude and ChatGPT on the web. It keeps no data and no key: every request carries the app's own access token, and the [API](https://euromail.dev/docs/) says what the token may do. EuroMail runs it from the npm package. The `Dockerfile` here is for running it yourself or testing it.
 
 | Variable | |
 |---|---|

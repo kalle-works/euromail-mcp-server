@@ -52,24 +52,23 @@ jobs:
     name: Image of the hosted server
     needs: test
     if: github.event_name != 'schedule'
-    # The cluster runs it on amd64.
+    # Only a check. euromail.dev builds the deployed image from the npm package
+    # (deploy/mcp there).
     runs-on: ubuntu-latest
     concurrency:
       group: image-${{ github.ref }}
       cancel-in-progress: false
     permissions:
       contents: read
-      packages: write
     env:
-      IMAGE: ghcr.io/kalle-works/euromail-mcp-server
+      IMAGE: hosted-mcp
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build
         run: |
           VERSION=$(node -p "require('./package.json').version")
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE:$VERSION" .
+          docker build -t "$IMAGE:$VERSION" .
       - name: Start it as the cluster does
         run: |
           docker run -d --name mcp --read-only --cap-drop ALL -p 3002:3002 \
@@ -77,22 +76,6 @@ jobs:
           curl -sSf --retry 10 --retry-all-errors --retry-delay 1 http://localhost:3002/health | grep -F "\"$VERSION\"" ||
             { docker logs mcp; exit 1; }
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:3002/mcp)" = 401
-      - name: Push if the version is new
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          # A version is pushed once, so the deployed one cannot change underneath.
-          if docker manifest inspect "$IMAGE:$VERSION" >/dev/null 2>err; then
-            echo "$IMAGE:$VERSION is already there, skipping."
-            exit 0
-          fi
-          # "denied" is the answer for a package that does not exist yet. If it
-          # means more than that, the push is refused as well.
-          grep -qiE 'manifest unknown|name unknown|not found|denied' err || { cat err; exit 1; }
-          docker push "$IMAGE:$VERSION"
-          docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   report:
     name: Report the daily check
