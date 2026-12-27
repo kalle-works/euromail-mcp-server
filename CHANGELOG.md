@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.1] - 2026-12-28
+
+### Fixed
+
+- The server for the network takes requests of up to 2 MB, as the API does, and only so many large ones at once. It refuses batches of messages, and leaves it to the app to try again after a throttled call. The local server is unchanged.
+
 ## [1.9.0] - 2026-12-27
 
 ### Added

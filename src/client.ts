@@ -86,6 +86,13 @@ export class EuromailClient {
     }
   }
 
+  private async failed(req: ApiRequest, res: Response): Promise<Outcome> {
+    const outcome = await failure(req, res);
+    // Everyone shares the hosted server, and calls sent again count against the
+    // API's limit for all. There the app decides when to try again.
+    return "transient" in outcome && res.status === 429 && this.caller ? { ...outcome, transient: false } : outcome;
+  }
+
   private async attempt(req: ApiRequest): Promise<Outcome> {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(req.query ?? {})) {
@@ -109,7 +116,7 @@ export class EuromailClient {
         body: req.body !== undefined ? JSON.stringify(req.body) : undefined,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      if (!res.ok) return await failure(req, res);
+      if (!res.ok) return await this.failed(req, res);
       if (res.status === 204) return { value: { success: true } };
       return { value: req.response === "text" ? await res.text() : await res.json() };
     } catch (err) {
