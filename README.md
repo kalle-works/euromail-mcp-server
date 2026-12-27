@@ -51,6 +51,7 @@ Cursor and other MCP clients take the same `command`, `args` and `env`.
 | `EUROMAIL_API_KEY` | Yes | | Your API key, sent as `Authorization: Bearer` |
 | `EUROMAIL_API_URL` | No | `https://api.euromail.dev` | API base URL |
 | `EUROMAIL_READ_ONLY` | No | `false` | `true` offers only the tools that change nothing |
+| `EUROMAIL_TOOLS` | No | every tool | [Tool groups](#offering-only-some-tools) to offer, separated by commas |
 
 ## Limiting what the assistant can do
 
@@ -66,6 +67,16 @@ An API key without scopes can do everything your account can, including deleting
 A tool whose scope is missing answers with an error that names the scope. The scopes are what the API enforces. `EUROMAIL_READ_ONLY=true` only hides tools from the assistant, so use it together with a scoped key.
 
 Every tool also tells the client whether it only reads, changes or deletes something, or sends mail. Clients can use that to decide when to ask you first.
+
+## Offering only some tools
+
+The descriptions of all 70 tools take up a good part of a model's context, and an agent that only handles its own mail needs 13 of them. Name the groups it should get:
+
+```bash
+claude mcp add euromail --env EUROMAIL_API_KEY=em_live_your_key_here --env EUROMAIL_TOOLS=mailboxes -- npx -y @euromail/mcp-server
+```
+
+The groups are `mailboxes`, `emails`, `templates`, `domains`, `webhooks`, `suppressions`, `contacts`, `analytics`, `dead-letters`, `inbound` and `account`. Separate several with commas. Like read-only mode, this hides tools and does not limit the key.
 
 ## Tools
 
@@ -128,7 +139,7 @@ An assistant can set up a domain from start to finish, apart from publishing the
 
 An assistant that answers mail should take each message with `get_next_message`, reply, and then call `ack_message` with the `lease_token` it got. No other `get_next_message` call gets that message for 5 minutes, and an acknowledged message does not come back. If the assistant fails halfway, the message returns to the queue. `read_mailbox_messages` only looks: it never marks a message read.
 
-Tools that return received mail leave out the HTML body and raw headers and cut long bodies: to 1,000 characters each in a list, and to 20,000 when they return one message. A cut message says so in `truncated`. An HTML-only message comes as text in `text_from_html`. Two inputs change this: `max_body_chars` (up to 200,000), and `include_source`, which also returns the HTML body, raw headers and every other stored field. The HTML body is cut to `max_body_chars` as well.
+Tools that return received mail leave out the HTML body and raw headers and cut long bodies: to 1,000 characters each in a list, and to 20,000 when they return one message. A cut message says so in `truncated`. An HTML-only message comes as text in `text_from_html`, where each link's address follows its text in brackets. Two inputs change this: `max_body_chars` (up to 200,000), and `include_source`, which also returns the HTML body, raw headers and every other stored field. The HTML body is cut to `max_body_chars` as well.
 
 The three send tools take an optional idempotency key, as in this `reply_to_message` call:
 

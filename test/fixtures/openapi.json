@@ -59,7 +59,7 @@
             "type": "string"
           },
           "monthly_quota": {
-            "description": "Emails this account may send this period. This is the ceiling actually\nenforced, which is the free allowance until the first non-zero invoice\nsettles — it can therefore be lower than the plan's headline number.",
+            "description": "Emails this account may send this period. This is the ceiling actually\nenforced, which is the free allowance until the first non-zero invoice\nsettles, so it can be lower than the plan's headline number.",
             "format": "int32",
             "type": "integer"
           },
@@ -11436,7 +11436,7 @@
             "api_key": []
           }
         ],
-        "summary": "DELETE /v1/domains/:id/tracking-domain — Remove the vanity tracking domain.",
+        "summary": "DELETE /v1/domains/:id/tracking-domain: Remove the vanity tracking domain.",
         "tags": [
           "Domains"
         ]
@@ -11512,7 +11512,7 @@
             "api_key": []
           }
         ],
-        "summary": "PUT /v1/domains/:id/tracking-domain — Set the vanity tracking domain.",
+        "summary": "PUT /v1/domains/:id/tracking-domain: Set the vanity tracking domain.",
         "tags": [
           "Domains"
         ]
@@ -11638,7 +11638,7 @@
             "api_key": []
           }
         ],
-        "summary": "POST /v1/domains/:id/verify-tracking — Verify the tracking domain CNAME.",
+        "summary": "POST /v1/domains/:id/verify-tracking: Verify the tracking domain CNAME.",
         "tags": [
           "Domains"
         ]
@@ -12190,7 +12190,7 @@
     },
     "/v1/gdpr/erase": {
       "delete": {
-        "description": "Permanently deletes every table [`gdpr::GDPR_COVERED_TABLES`] names for the specified\nemail address — emails (as the envelope recipient), events, tracking tokens,\nCC/BCC deliveries to the address,\nsuppressions, unsubscribe events, contacts, inbound emails, agent mailbox messages,\nengagement stats, webhook delivery logs and ISP feedback-loop reports — plus matching\nentries in the Redis dead letter queue. An email where the address appears only as a\ncc, bcc or reply-to is redacted (the address is stripped from those fields) rather than\ndeleted, since deleting it would destroy a different recipient's delivery record.\nReceived mail is deleted when the address is its envelope sender or recipient (an agent\nmailbox's own address, tagged or not, does not count as one), or the\nonly mailbox in its From or Reply-To header; where the header names other people too, or\nthe address is only listed in To or Cc, the message stays and the address is removed\nfrom the header together with its display name, leaving the other mailboxes as they\nwere. Stored headers are searched, and a header that contains the address is removed,\nexcept the subject and other headers that hold text a person wrote (subject, thread\ntopic, comments, keywords). The subject and the body are not searched and are left as\nthey are. Webhook delivery and dead letter copies of received mail follow their message:\ndeleted with it, or edited the same way when it stays or is already gone and the address\nis one of several mailboxes in its From or Reply-To. Logs the\naction in the audit trail, storing a masked form of the address rather than the\nplaintext. Rate limited to 1 request per minute per account.",
+        "description": "Permanently deletes every table [`gdpr::GDPR_COVERED_TABLES`] names for the specified\nemail address: emails (as the envelope recipient), events, tracking tokens,\nCC/BCC deliveries to the address,\nsuppressions, unsubscribe events, contacts, inbound emails, agent mailbox messages,\nengagement stats, webhook delivery logs and ISP feedback-loop reports, plus matching\nentries in the Redis dead letter queue. An email where the address appears only as a\ncc, bcc or reply-to is redacted (the address is stripped from those fields) rather than\ndeleted, since deleting it would destroy a different recipient's delivery record.\nReceived mail is deleted when the address is its envelope sender or recipient (an agent\nmailbox's own address, tagged or not, does not count as one), or the\nonly mailbox in its From or Reply-To header; where the header names other people too, or\nthe address is only listed in To or Cc, the message stays and the address is removed\nfrom the header together with its display name, leaving the other mailboxes as they\nwere. Stored headers are searched, and a header that contains the address is removed,\nexcept the subject and other headers that hold text a person wrote (subject, thread\ntopic, comments, keywords). The subject and the body are not searched and are left as\nthey are. Webhook delivery and dead letter copies of received mail follow their message:\ndeleted with it, or edited the same way when it stays or is already gone and the address\nis one of several mailboxes in its From or Reply-To. Logs the\naction in the audit trail, storing a masked form of the address rather than the\nplaintext. Rate limited to 1 request per minute per account.",
         "operationId": "erase_email_data",
         "parameters": [
           {
@@ -12268,7 +12268,7 @@
     },
     "/v1/gdpr/export": {
       "get": {
-        "description": "Returns every table [`gdpr::GDPR_COVERED_TABLES`] names — email metadata, delivery\nevents, suppression entries, unsubscribe events, inbound emails, agent mailbox\nmessages, engagement stats, webhook delivery logs and ISP feedback-loop reports —\nplus any Redis dead letter queue entries referencing the address, for the specified\nemail address. Received mail (inbound emails and agent mailbox messages) is matched on\nthe envelope and on each mailbox in its stored From, Reply-To, To and Cc headers, with or\nwithout a display name, and on every other header stored with the message (such as\nDelivered-To or Return-Path) except the subject and other headers that hold text a\nperson wrote (subject, thread topic, comments, keywords); the whole address has to\nmatch. The subject and the body are not searched. A received message found only\nthrough a header is returned with its headers reduced to the address's own mailboxes, so\nthe export does not list the other people the message was from or for. Rate limited to\n1 request per minute per account.",
+        "description": "Returns every table [`gdpr::GDPR_COVERED_TABLES`] names: email metadata, delivery\nevents, suppression entries, unsubscribe events, inbound emails, agent mailbox\nmessages, engagement stats, webhook delivery logs and ISP feedback-loop reports,\nplus any Redis dead letter queue entries referencing the address, for the specified\nemail address. Received mail (inbound emails and agent mailbox messages) is matched on\nthe envelope and on each mailbox in its stored From, Reply-To, To and Cc headers, with or\nwithout a display name, and on every other header stored with the message (such as\nDelivered-To or Return-Path) except the subject and other headers that hold text a\nperson wrote (subject, thread topic, comments, keywords); the whole address has to\nmatch. The subject and the body are not searched. A received message found only\nthrough a header is returned with its headers reduced to the address's own mailboxes, so\nthe export does not list the other people the message was from or for. Rate limited to\n1 request per minute per account.",
         "operationId": "export_email_data",
         "parameters": [
           {
@@ -13853,7 +13853,7 @@
             "api_key": []
           }
         ],
-        "summary": "GET /v1/suppressions/export — export all suppressions as CSV.",
+        "summary": "GET /v1/suppressions/export: Export all suppressions as CSV.",
         "tags": [
           "Suppressions"
         ]
@@ -13909,7 +13909,7 @@
             "api_key": []
           }
         ],
-        "summary": "POST /v1/suppressions/import — bulk import suppressions from a list of emails.",
+        "summary": "POST /v1/suppressions/import: Bulk import suppressions from a list of emails.",
         "tags": [
           "Suppressions"
         ]
