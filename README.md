@@ -2,11 +2,23 @@
 
 An [MCP](https://modelcontextprotocol.io) server for the [EuroMail](https://euromail.dev) email API. It lets an AI assistant send email, check delivery status, and manage domains, templates, webhooks, contact lists and agent mailboxes. The server calls the EuroMail API over HTTPS, and EuroMail stores your mail in Finland. Whatever the assistant reads or writes through these tools also goes to the AI model it runs on, so choose one your data rules allow.
 
-Requires Node.js 22 or newer and a EuroMail API key. Create one in the [dashboard](https://dashboard.euromail.dev). Give the assistant its own key so you can revoke it without touching your other integrations.
+Requires Node.js 22 or newer.
 
 ## Setup
 
-### Claude Code
+### An inbox for your assistant, without an API key
+
+```bash
+claude mcp add euromail -- npx -y @euromail/mcp-server
+```
+
+The assistant calls `connect_account` and shows you a link. Sign in or create a free account, check the code and choose Connect. The server then has a key that can only read and write in agent mailboxes, and offers the mailbox tools. The server does not show the key to the assistant. It keeps the key, unencrypted, in `~/.config/euromail/mailbox_key` for the next start, where an assistant that can read your files could open it. You can revoke it under API keys in the dashboard.
+
+### With an API key
+
+For the other tools, create a key in the [dashboard](https://dashboard.euromail.dev). Give the assistant its own key so you can revoke it without touching your other integrations.
+
+#### Claude Code
 
 ```bash
 claude mcp add euromail --env EUROMAIL_API_KEY=em_live_your_key_here -- npx -y @euromail/mcp-server
@@ -26,7 +38,7 @@ Or add it to a project `.mcp.json`:
 }
 ```
 
-### Claude Desktop
+#### Claude Desktop
 
 Add the same block to `claude_desktop_config.json` (on macOS, `~/Library/Application Support/Claude/claude_desktop_config.json`) and restart the app:
 
@@ -48,10 +60,10 @@ Cursor and other MCP clients take the same `command`, `args` and `env`.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `EUROMAIL_API_KEY` | Yes | | Your API key, sent as `Authorization: Bearer` |
+| `EUROMAIL_API_KEY` | No | the connected account | Your API key, sent as `Authorization: Bearer` |
 | `EUROMAIL_API_URL` | No | `https://api.euromail.dev` | API base URL |
 | `EUROMAIL_READ_ONLY` | No | `false` | `true` offers only the tools that change nothing |
-| `EUROMAIL_TOOLS` | No | every tool | [Tool groups](#offering-only-some-tools) to offer, separated by commas |
+| `EUROMAIL_TOOLS` | No | every tool, or `mailboxes` without `EUROMAIL_API_KEY` | [Tool groups](#offering-only-some-tools) to offer, separated by commas |
 
 ## Limiting what the assistant can do
 
@@ -130,6 +142,7 @@ An assistant can set up a domain from start to finish, apart from publishing the
 - `create_inbound_route`, `list_inbound_routes`, `get_inbound_route`, `update_inbound_route`, `delete_inbound_route`
 
 ### Agent mailboxes
+- `connect_account`: ask the user for access, when the server has no API key of its own
 - `create_mailbox`, `list_mailboxes`
 - `read_mailbox_messages`, `search_mailbox`, `list_mailbox_threads`
 - `get_mailbox_thread`: read one conversation, received and sent
@@ -138,6 +151,8 @@ An assistant can set up a domain from start to finish, apart from publishing the
 - `reply_to_message`, `reply_to_thread`, `send_mailbox_message`
 
 An assistant that answers mail should take each message with `get_next_message`, reply, and then call `ack_message` with the `lease_token` it got. No other `get_next_message` call gets that message for 5 minutes, and an acknowledged message does not come back. If the assistant fails halfway, the message returns to the queue. `read_mailbox_messages` only looks: it never marks a message read.
+
+To wait for one message, such as a confirmation or the answer to a message it sent, the assistant gives `get_next_message` the thread, the sender, the subject or the address it was sent to. Other messages stay unread.
 
 Tools that return received mail leave out the HTML body and raw headers and cut long bodies: to 1,000 characters each in a list, and to 20,000 when they return one message. A cut message says so in `truncated`. An HTML-only message comes as text in `text_from_html`, where each link's address follows its text in brackets. Two inputs change this: `max_body_chars` (up to 200,000), and `include_source`, which also returns the HTML body, raw headers and every other stored field. The HTML body is cut to `max_body_chars` as well.
 

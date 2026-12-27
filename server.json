@@ -8,20 +8,20 @@
     "url": "https://github.com/kalle-works/euromail-mcp-server",
     "source": "github"
   },
-  "version": "1.7.0",
+  "version": "1.8.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@euromail/mcp-server",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
           "name": "EUROMAIL_API_KEY",
-          "description": "Your EuroMail.dev API key",
-          "isRequired": true,
+          "description": "Your EuroMail.dev API key. Without one the server offers the mailbox tools and connects through a link the user approves.",
+          "isRequired": false,
           "isSecret": true
         },
         {

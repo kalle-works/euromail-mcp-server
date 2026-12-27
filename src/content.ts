@@ -49,6 +49,7 @@ function trimMessage(message: Json, view: MessageView): Json {
 
   for (const [key, value] of Object.entries(message)) {
     if (value === null || key === "text_body" || key === "html_body") continue;
+    if (key === "text_body_stripped" && !view.includeSource) continue;
     if (view.includeSource) {
       out[key] = value;
     } else if (!SOURCE_FIELDS.has(key)) {
@@ -58,8 +59,11 @@ function trimMessage(message: Json, view: MessageView): Json {
     }
   }
 
-  const text = typeof message.text_body === "string" ? message.text_body : "";
+  // What the sender wrote this time says it all in a thread the reader has seen.
+  const reply = view.includeSource ? undefined : message.text_body_stripped;
+  const text = typeof reply === "string" ? reply : typeof message.text_body === "string" ? message.text_body : "";
   const html = typeof message.html_body === "string" ? message.html_body : "";
+  if (typeof reply === "string") out.quoted_text_left_out = true;
   if (text.trim()) put("text_body", text, view.maxBodyChars);
   else if (html) put("text_from_html", htmlToText(html), view.maxBodyChars);
   if (html) {

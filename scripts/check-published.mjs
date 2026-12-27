@@ -13,6 +13,7 @@
 //   npm run check:published -- --write     # refresh the fixture
 import { readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
+import { CONNECT_TOOL } from "../dist/connect.js";
 import { tools } from "../dist/tools.js";
 
 const OPENAPI_URL = process.env.EUROMAIL_OPENAPI_URL ?? "https://api.euromail.dev/api-docs/openapi.json";
@@ -50,13 +51,13 @@ if (process.argv.includes("--write")) {
 if (process.argv.includes("--guide")) {
   const html = await fetchText(GUIDE_URL);
   // The guide may also name inputs and result fields.
-  const fields = new Set(["double_opt_in", "text_from_html", ...tools.flatMap((t) => Object.keys(t.inputSchema))]);
+  const fields = new Set(["double_opt_in", "text_from_html", "quoted_text_left_out", ...tools.flatMap((t) => Object.keys(t.inputSchema))]);
   const mentioned = new Set(
     [...html.matchAll(/<code>([a-z]+(?:_[a-z]+)+)<\/code>/g)]
       .map((m) => m[1])
       .filter((n) => !n.startsWith("euromail_") && !fields.has(n))
   );
-  const names = tools.map((t) => t.name);
+  const names = [...tools.map((t) => t.name), CONNECT_TOOL];
   const missing = names.filter((n) => !mentioned.has(n));
   const unknown = [...mentioned].filter((n) => !names.includes(n));
   if (missing.length) failures.push(`${GUIDE_URL} does not list: ${missing.join(", ")}`);

@@ -17,8 +17,19 @@ function lastCall(fn: ReturnType<typeof mockFetch>): [string, RequestInit] {
 describe("EuromailClient", () => {
   afterEach(() => mock.restoreAll());
 
-  it("refuses to start without an API key", () => {
-    assert.throws(() => new EuromailClient({}), /EUROMAIL_API_KEY environment variable is required/);
+  it("calls nothing without a key, except to get one", async () => {
+    const fn = mockFetch({ json: async () => ({}) });
+    const client = new EuromailClient({});
+    await assert.rejects(client.send({ method: "GET", path: "/account" }), /connect_account/);
+    assert.equal(fn.mock.callCount(), 0);
+    await client.send({ method: "POST", path: "/connect", withoutKey: true });
+    assert.equal("Authorization" in (lastCall(fn)[1].headers as object), false);
+  });
+
+  it("prefers the user's own key to a saved one", async () => {
+    const fn = mockFetch({ json: async () => ({}) });
+    await new EuromailClient(env, "em_live_saved").send({ method: "GET", path: "/account" });
+    assert.equal((lastCall(fn)[1].headers as Record<string, string>).Authorization, "Bearer em_live_test");
   });
 
   it("never sends the API key over plain http except to localhost", () => {

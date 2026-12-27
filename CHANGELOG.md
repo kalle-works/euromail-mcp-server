@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-27
+
+### Added
+
+- The server starts without an API key. `connect_account` gives the user a link, and once they choose Connect in the dashboard the server has a key for agent mailboxes. The assistant never sees the key.
+- `get_next_message` can wait for one particular message: `thread_id`, `from`, `subject` and `to`.
+
+### Changed
+
+- A reply is shown without the earlier conversation quoted below it, and says so in `quoted_text_left_out`. `include_source` returns the whole text.
+
 ## [1.7.0] - 2026-12-27
 
 ### Added
