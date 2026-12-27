@@ -86,14 +86,31 @@ const HIDDEN_ELEMENTS = ["style", "script", "title"];
 const BLOCK_TAG = /^\/?(p|div|br|tr|li|ul|ol|table|h[1-6]|blockquote|hr)\b/i;
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
+/** Longest link kept in the text. A longer one is not worth its size, and cutting it would break it. */
+const MAX_LINK_CHARS = 2_000;
+
+/** Where the `<a ...>` tag leads, if that is a web page or an address a reader could use. */
+function linkTarget(tag: string): string | undefined {
+  const match = /\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
+  const target = (match?.[1] ?? match?.[2] ?? match?.[3] ?? "").trim();
+  return /^(https?:\/\/|mailto:)/i.test(target) && target.length <= MAX_LINK_CHARS ? target : undefined;
+}
+
 /**
- * Readable text of an HTML-only message. It scans forward with `indexOf`,
- * never back, so a hostile message can't make it slow.
+ * Readable text of an HTML-only message. A link keeps its address, in brackets
+ * after its text: a message that asks to confirm something is of no use without
+ * it, and it shows when the text names another site. It scans forward with
+ * `indexOf`, never back, so a hostile message can't make it slow.
  */
 export function htmlToText(html: string): string {
   const lower = html.toLowerCase();
   let out = "";
   let at = 0;
+  let link: { target: string; textFrom: number } | undefined;
+  const endLink = () => {
+    if (link && out.slice(link.textFrom).trim() !== link.target) out += ` (${link.target})`;
+    link = undefined;
+  };
   while (at < html.length) {
     const open = html.indexOf("<", at);
     if (open === -1) {
@@ -114,9 +131,15 @@ export function htmlToText(html: string): string {
     const from = end ? lower.indexOf(end, open + 1) : open;
     const close = from === -1 ? -1 : html.indexOf(">", from + 1);
     if (close === -1) break; // unterminated: the rest is not text
+    if (/^<\/?a[\s>/]/.test(lower.slice(open, open + 4))) {
+      endLink();
+      const target = lower[open + 1] === "/" ? undefined : linkTarget(html.slice(open, close));
+      if (target) link = { target, textFrom: out.length };
+    }
     if (!comment && BLOCK_TAG.test(html.slice(open + 1, open + 16))) out += "\n";
     at = close + 1;
   }
+  endLink();
   return out
     .replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,4});/gi, (entity, name: string) => {
       if (name[0] !== "#") return ENTITIES[name.toLowerCase()] ?? entity;

@@ -2,18 +2,18 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.kalle-works/euromail",
   "title": "EuroMail.dev",
-  "description": "Send and receive email and run agent mailboxes with EuroMail.dev, hosted in Finland.",
+  "description": "Email inbox for AI agents: receive, read, reply and send. EU-hosted in Finland by EuroMail.dev.",
   "websiteUrl": "https://euromail.dev/docs/guides/mcp-server/",
   "repository": {
     "url": "https://github.com/kalle-works/euromail-mcp-server",
     "source": "github"
   },
-  "version": "1.6.0",
+  "version": "1.7.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@euromail/mcp-server",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "transport": {
         "type": "stdio"
       },
@@ -35,6 +35,11 @@
           "description": "Set to true to offer only the tools that change nothing",
           "isRequired": false,
           "default": "false"
+        },
+        {
+          "name": "EUROMAIL_TOOLS",
+          "description": "Tool groups to offer, separated by commas, such as mailboxes. Every tool if unset.",
+          "isRequired": false
         }
       ]
     }

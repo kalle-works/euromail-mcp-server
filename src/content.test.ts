@@ -123,9 +123,26 @@ describe("HTML-only messages", () => {
     assert.equal(htmlToText("&amp;lt;b&amp;gt; &#x110000; &#0;x"), "&lt;b&gt; &#x110000; \0x");
   });
 
+  it("keep the address of a link, once, after its text", () => {
+    assert.equal(
+      htmlToText('<p><a class="btn" href="https://shop.example/confirm?t=1&amp;u=2">Confirm <b>address</b></a></p><p>or <A HREF=\'mailto:help@shop.example\'>write</A></p>'),
+      "Confirm address (https://shop.example/confirm?t=1&u=2)\n\nor write (mailto:help@shop.example)"
+    );
+    assert.equal(htmlToText('<a href="https://a.example/">https://a.example/</a>'), "https://a.example/");
+    assert.equal(htmlToText('<a href=https://a.example/x><img src="y.png"></a>'), "(https://a.example/x)");
+    assert.equal(htmlToText('<a href="https://a.example/">one<a href="https://b.example/">two'), "one (https://a.example/)two (https://b.example/)");
+  });
+
+  it("leave out links nobody can use", () => {
+    for (const href of ["#top", "javascript:alert(1)", "/relative", "", `https://a.example/${"x".repeat(2_000)}`]) {
+      assert.equal(htmlToText(`<a href="${href}">text</a>`), "text");
+    }
+    assert.equal(htmlToText('<a name="x">text</a> <abbr href="https://a.example/">short</abbr>'), "text short");
+  });
+
   it("stay fast when built to be slow", () => {
     const start = performance.now();
-    for (const part of ["<style>", "<!--", "<", "< ", "<p", " ", "&", "<style></style>", "\n"]) {
+    for (const part of ["<style>", "<!--", "<", "< ", "<p", " ", "&", "<style></style>", "\n", "<a href='", "<a href=https://a.example>", "<a>", " href"]) {
       htmlToText(part.repeat(Math.ceil(2_000_000 / part.length)));
     }
     const took = performance.now() - start;

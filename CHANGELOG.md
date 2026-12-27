@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-27
+
+### Added
+
+- `EUROMAIL_TOOLS`: offer only some groups of tools. With `EUROMAIL_TOOLS=mailboxes` an agent gets the 13 mailbox tools, about a quarter of the text that all 70 take.
+- The server tells the assistant how its tools fit together when it connects: how to find a mailbox, work through new mail and wait for a message.
+
+### Fixed
+
+- `text_from_html` dropped the address of every link, so an assistant could not see where a "Confirm your address" button led. The address now follows the link's text.
+
 ## [1.6.0] - 2026-12-27
 
 ### Added

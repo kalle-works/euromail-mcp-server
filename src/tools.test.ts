@@ -6,7 +6,18 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z, type ZodTypeAny } from "zod";
 import { OutcomeUnknownError, type ApiRequest, type EuromailClient } from "./client.js";
-import { annotationsFor, readOnlyMode, registerTools, runTool, tools, type ToolDef } from "./tools.js";
+import {
+  annotationsFor,
+  chosenGroups,
+  groupOf,
+  instructionsFor,
+  offeredTools,
+  readOnlyMode,
+  registerTools,
+  runTool,
+  tools,
+  type ToolDef,
+} from "./tools.js";
 
 // The published OpenAPI document. `npm run check:published` fails when it
 // differs from what the API serves; `-- --write` refreshes it.
@@ -339,6 +350,52 @@ describe("annotations and read-only mode", () => {
     for (const on of ["true", "1", "TRUE"]) assert.equal(readOnlyMode({ EUROMAIL_READ_ONLY: on }), true);
     for (const off of [undefined, "", "false", "0"]) assert.equal(readOnlyMode({ EUROMAIL_READ_ONLY: off }), false);
     assert.throws(() => readOnlyMode({ EUROMAIL_READ_ONLY: "yes please" }), /must be true or false/);
+  });
+});
+
+describe("tool groups", () => {
+  const names = (group: string) => offeredTools({ groups: chosenGroups({ EUROMAIL_TOOLS: group }) }).map((t) => t.name);
+
+  it("put every tool in a group, by the API area it calls", () => {
+    const areas: Record<string, string> = {
+      "agent-mailboxes": "mailboxes",
+      "contact-lists": "contacts",
+      "dead-letters": "dead_letters",
+      "inbound-routes": "inbound",
+      validate: "emails",
+      "audit-logs": "account",
+      billing: "account",
+    };
+    const any = "6f1c1b6e-0000-4000-8000-00000000000a";
+    const args = new Proxy({}, { get: () => any, ownKeys: () => [] });
+    for (const t of tools) {
+      const area = t.request(args).path.split("/")[1];
+      assert.equal(groupOf(t.name), areas[area] ?? area, t.name);
+    }
+  });
+
+  it("offer only the groups asked for, and everything when none is", () => {
+    assert.equal(names("mailboxes").length, 13);
+    assert.deepEqual(names(" Suppressions , account ").length, 7);
+    assert.equal(offeredTools({ groups: chosenGroups({}) }).length, tools.length);
+    assert.equal(offeredTools({ groups: chosenGroups({ EUROMAIL_TOOLS: " , " }) }).length, tools.length);
+    assert.ok(offeredTools({ readOnly: true, groups: new Set(["mailboxes"]) }).every((t) => t.effect === "read"));
+  });
+
+  it("refuse a group that does not exist", () => {
+    assert.throws(() => chosenGroups({ EUROMAIL_TOOLS: "mailboxes,maibox" }), /unknown groups: maibox\. Choose from mailboxes/);
+    assert.throws(() => chosenGroups({ EUROMAIL_TOOLS: "constructor" }), /unknown groups/);
+  });
+
+  it("get instructions that name only tools on offer", () => {
+    for (const offer of [{}, { readOnly: true }, ...["mailboxes", "emails", "account"].map((g) => ({ groups: new Set([g]) }))]) {
+      const offered = new Set(offeredTools(offer).map((t) => t.name));
+      const text = instructionsFor(offer);
+      for (const t of tools) {
+        if (new RegExp(`\\b${t.name}\\b`).test(text)) assert.ok(offered.has(t.name), `${t.name} in: ${text}`);
+      }
+    }
+    assert.match(instructionsFor({}), /list_mailboxes.*get_next_message.*ack_message/);
   });
 });
 
