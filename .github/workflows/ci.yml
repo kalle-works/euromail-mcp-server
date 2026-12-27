@@ -74,7 +74,7 @@ jobs:
         run: |
           docker run -d --name mcp --read-only --cap-drop ALL -p 3002:3002 \
             -e MCP_URL=https://mcp.euromail.dev/mcp -e EUROMAIL_ISSUER_URL=https://api.euromail.dev "$IMAGE:$VERSION"
-          curl -sSf --retry 10 --retry-connrefused --retry-delay 1 http://localhost:3002/health | grep -F "\"$VERSION\"" ||
+          curl -sSf --retry 10 --retry-all-errors --retry-delay 1 http://localhost:3002/health | grep -F "\"$VERSION\"" ||
             { docker logs mcp; exit 1; }
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:3002/mcp)" = 401
       - name: Push if the version is new
