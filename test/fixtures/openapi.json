@@ -3378,6 +3378,33 @@
         ],
         "type": "object"
       },
+      "InboundMxRecord": {
+        "description": "One MX record that brings a domain's mail to us.",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "priority": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "description": "Always `MX`.",
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "host",
+          "value",
+          "priority"
+        ],
+        "type": "object"
+      },
       "InboundRoute": {
         "properties": {
           "account_id": {
@@ -3763,6 +3790,13 @@
             ]
           },
           "raw_headers": {},
+          "rcpt_to": {
+            "description": "The address a received message was sent to: the mailbox's own, or that\naddress with a `+` tag. Null on outbound rows and on messages received\nbefore it was recorded. A message sent to several tags of one mailbox\nis stored once, under the first.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "read_at": {
             "format": "date-time",
             "type": [
@@ -6077,6 +6111,13 @@
               "null"
             ]
           },
+          "inbound_enabled": {
+            "description": "Receive mail at this domain. Mail is refused until this is on, the\ndomain's MX records point to EuroMail and a check has seen them\n(`mx_verified`). The answer lists the records to publish. Turning it\noff refuses new mail. Omit to leave the setting as it is.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "open_tracking": {
             "description": "Put an open pixel in this domain's mail: `true` or `false`, or `null` to\nfollow the account's setting. A send's own `tracking` flag still wins.\nOmit to leave the setting as it is.",
             "type": [
@@ -6361,6 +6402,28 @@
           "url",
           "events",
           "is_active"
+        ],
+        "type": "object"
+      },
+      "UpdatedDomain": {
+        "description": "A domain after its settings were changed.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Domain"
+          },
+          "inbound_dns_records": {
+            "description": "The MX records to publish to receive mail at this domain. Present while\n`inbound_enabled` is true. They decide where all of the domain's mail\ngoes: a domain that already receives mail elsewhere loses it there.",
+            "items": {
+              "$ref": "#/components/schemas/InboundMxRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "data"
         ],
         "type": "object"
       },
@@ -11185,7 +11248,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_Domain"
+                  "$ref": "#/components/schemas/UpdatedDomain"
                 }
               }
             },
@@ -11237,7 +11300,7 @@
             "api_key": []
           }
         ],
-        "summary": "PATCH /v1/domains/:id - Change a domain's settings (`require_tls`, `open_tracking`, `click_tracking`)",
+        "summary": "PATCH /v1/domains/:id - Change a domain's settings (`require_tls`, `inbound_enabled`, `open_tracking`, `click_tracking`)",
         "tags": [
           "Domains"
         ]
@@ -12127,7 +12190,7 @@
     },
     "/v1/gdpr/erase": {
       "delete": {
-        "description": "Permanently deletes every table [`gdpr::GDPR_COVERED_TABLES`] names for the specified\nemail address — emails (as the envelope recipient), events, tracking tokens,\nCC/BCC deliveries to the address,\nsuppressions, unsubscribe events, contacts, inbound emails, agent mailbox messages,\nengagement stats, webhook delivery logs and ISP feedback-loop reports — plus matching\nentries in the Redis dead letter queue. An email where the address appears only as a\ncc, bcc or reply-to is redacted (the address is stripped from those fields) rather than\ndeleted, since deleting it would destroy a different recipient's delivery record.\nReceived mail is deleted when the address is its envelope sender or recipient, or the\nonly mailbox in its From or Reply-To header; where the header names other people too, or\nthe address is only listed in To or Cc, the message stays and the address is removed\nfrom the header together with its display name, leaving the other mailboxes as they\nwere. Stored headers are searched, and a header that contains the address is removed,\nexcept the subject and other headers that hold text a person wrote (subject, thread\ntopic, comments, keywords). The subject and the body are not searched and are left as\nthey are. Webhook delivery and dead letter copies of received mail follow their message:\ndeleted with it, or edited the same way when it stays or is already gone and the address\nis one of several mailboxes in its From or Reply-To. Logs the\naction in the audit trail, storing a masked form of the address rather than the\nplaintext. Rate limited to 1 request per minute per account.",
+        "description": "Permanently deletes every table [`gdpr::GDPR_COVERED_TABLES`] names for the specified\nemail address — emails (as the envelope recipient), events, tracking tokens,\nCC/BCC deliveries to the address,\nsuppressions, unsubscribe events, contacts, inbound emails, agent mailbox messages,\nengagement stats, webhook delivery logs and ISP feedback-loop reports — plus matching\nentries in the Redis dead letter queue. An email where the address appears only as a\ncc, bcc or reply-to is redacted (the address is stripped from those fields) rather than\ndeleted, since deleting it would destroy a different recipient's delivery record.\nReceived mail is deleted when the address is its envelope sender or recipient (an agent\nmailbox's own address, tagged or not, does not count as one), or the\nonly mailbox in its From or Reply-To header; where the header names other people too, or\nthe address is only listed in To or Cc, the message stays and the address is removed\nfrom the header together with its display name, leaving the other mailboxes as they\nwere. Stored headers are searched, and a header that contains the address is removed,\nexcept the subject and other headers that hold text a person wrote (subject, thread\ntopic, comments, keywords). The subject and the body are not searched and are left as\nthey are. Webhook delivery and dead letter copies of received mail follow their message:\ndeleted with it, or edited the same way when it stays or is already gone and the address\nis one of several mailboxes in its From or Reply-To. Logs the\naction in the audit trail, storing a masked form of the address rather than the\nplaintext. Rate limited to 1 request per minute per account.",
         "operationId": "erase_email_data",
         "parameters": [
           {

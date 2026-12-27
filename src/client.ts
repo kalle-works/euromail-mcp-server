@@ -15,7 +15,7 @@ const RETRY_WINDOW_MS = 20_000;
 /** The request may have reached the API, but its outcome is unknown. */
 export class OutcomeUnknownError extends Error {}
 
-export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE";
+export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export type QueryValue = string | number | boolean | undefined;
 

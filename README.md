@@ -61,6 +61,7 @@ An API key without scopes can do everything your account can, including deleting
 | Answer mail in an agent mailbox | `mailbox:read`, `mailbox:write` |
 | Send email and follow its delivery | `emails:send`, `emails:read` |
 | Look up sent email, change nothing | `emails:read` |
+| Set up a domain to send and receive | `domains:manage`, and `mailbox:write` for mailboxes or `account:admin` for inbound routes |
 
 A tool whose scope is missing answers with an error that names the scope. The scopes are what the API enforces. `EUROMAIL_READ_ONLY=true` only hides tools from the assistant, so use it together with a scoped key.
 
@@ -84,6 +85,11 @@ Every tool refuses a field it does not know and calls nothing, so a misspelled f
 ### Domains
 - `add_domain`: register a domain and get its DNS records
 - `list_domains`, `get_domain`, `verify_domain`, `delete_domain`
+- `update_domain`: receive mail at the domain, require TLS, track opens and clicks
+- `update_sending_subdomain`: change the subdomain mail is sent from
+- `set_tracking_domain`, `verify_tracking_domain`, `remove_tracking_domain`: use your own hostname in tracked links
+
+An assistant can set up a domain from start to finish, apart from publishing the DNS records if it has no access to your DNS. To send: `add_domain`, publish the records, `verify_domain`. To receive as well: `update_domain` with `inbound_enabled: true`, publish the MX records it returns, `verify_domain`, then `create_inbound_route` or `create_mailbox`. Those MX records take over all mail to the domain, so use a subdomain if it already gets mail somewhere else.
 
 ### Webhooks
 - `create_webhook`, `list_webhooks`, `get_webhook`, `update_webhook`, `delete_webhook`
