@@ -6,6 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z, type ZodTypeAny } from "zod";
 import { OutcomeUnknownError, type ApiRequest, type EuromailClient } from "./client.js";
+import { CONNECT_TOOL } from "./connect.js";
 import {
   annotationsFor,
   chosenGroups,
@@ -625,7 +626,7 @@ describe("allowed values", () => {
 });
 
 describe("documentation", () => {
-  const names = tools.map((t) => t.name);
+  const names = [...tools.map((t) => t.name), CONNECT_TOOL];
   // The docs site's guide is checked by `npm run check:published`.
   const docs = [new URL("../README.md", import.meta.url)];
 

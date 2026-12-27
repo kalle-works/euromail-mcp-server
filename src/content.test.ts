@@ -103,6 +103,18 @@ describe("the size of received messages", () => {
     assert.ok(data.truncated.subject);
   });
 
+  it("shows a reply without the conversation quoted below it, unless the source is asked for", () => {
+    const view = { maxBodyChars: 100, includeSource: false };
+    const message = { text_body: "Yes.\n\nOn Mon, Alice wrote:\n> Ok?", text_body_stripped: "Yes." };
+    const { data } = trimMessages({ data: message }, view) as { data: any };
+    assert.deepEqual(data, { text_body: "Yes.", quoted_text_left_out: true });
+    const whole = trimMessages({ data: { ...message } }, { ...view, includeSource: true }) as { data: any };
+    assert.equal(whole.data.text_body, message.text_body);
+    // Nothing was taken out: the body is the message.
+    const plain = trimMessages({ data: { text_body: "Hi", text_body_stripped: null } }, view) as { data: any };
+    assert.deepEqual(plain.data, { text_body: "Hi" });
+  });
+
   it("does not split an emoji", () => {
     const { data } = trimMessages({ data: { text_body: "ab😀" } }, { maxBodyChars: 3, includeSource: false }) as any;
     assert.equal(data.text_body, "ab");

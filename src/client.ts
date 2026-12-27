@@ -31,14 +31,17 @@ export interface ApiRequest {
   emptyOn408?: boolean;
   /** A GET that changes something, so a failed one is not sent again. */
   once?: boolean;
+  /** For the calls that get a key. Every other call needs one. */
+  withoutKey?: boolean;
 }
 
 export class EuromailClient {
   private readonly baseUrl: string;
-  private readonly apiKey: string;
+  private apiKey: string;
 
-  constructor(env: NodeJS.ProcessEnv = process.env) {
-    this.apiKey = env.EUROMAIL_API_KEY ?? "";
+  /** `savedKey` is the key of an earlier connection, for when the environment has none. */
+  constructor(env: NodeJS.ProcessEnv = process.env, savedKey = "") {
+    this.apiKey = env.EUROMAIL_API_KEY || savedKey;
     this.baseUrl = (env.EUROMAIL_API_URL || DEFAULT_BASE_URL).replace(/\/+$/, "");
 
     const url = new URL(this.baseUrl);
@@ -48,17 +51,21 @@ export class EuromailClient {
         `EUROMAIL_API_URL must use https (got ${url.protocol}//${url.host}); the API key travels with every request.`
       );
     }
+  }
 
-    if (!this.apiKey) {
-      throw new Error(
-        "EUROMAIL_API_KEY environment variable is required. " +
-          "Create a key at https://dashboard.euromail.dev and set it in your MCP server configuration."
-      );
-    }
+  get connected(): boolean {
+    return this.apiKey !== "";
+  }
+
+  useKey(key: string): void {
+    this.apiKey = key;
   }
 
   /** Runs a request. Reads that fail for a passing reason are tried again; nothing else is. */
   async send(req: ApiRequest): Promise<unknown> {
+    if (!this.connected && !req.withoutKey) {
+      throw new Error("Not connected to a EuroMail account yet. Call connect_account first.");
+    }
     const repeatable = req.method === "GET" && !req.once;
     const started = Date.now();
     for (let attempt = 1; ; attempt++) {
@@ -85,10 +92,10 @@ export class EuromailClient {
     const url = `${this.baseUrl}/v1${req.path}${qs ? `?${qs}` : ""}`;
 
     const headers: Record<string, string> = {
-      Authorization: `Bearer ${this.apiKey}`,
       Accept: req.response === "text" ? "text/csv, application/json" : "application/json",
       "User-Agent": "euromail-mcp-server",
     };
+    if (!req.withoutKey) headers.Authorization = `Bearer ${this.apiKey}`;
     if (req.body !== undefined) headers["Content-Type"] = "application/json";
 
     try {

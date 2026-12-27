@@ -846,6 +846,17 @@
         ],
         "type": "object"
       },
+      "CollectConnectRequest": {
+        "properties": {
+          "device_code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code"
+        ],
+        "type": "object"
+      },
       "ConfigureWelcomeEmailRequest": {
         "properties": {
           "delay_seconds": {
@@ -892,6 +903,84 @@
           "enabled"
         ],
         "type": "object"
+      },
+      "ConnectResult": {
+        "description": "Where a connection stands. `api_key` and `scopes` are null until it is\napproved.",
+        "properties": {
+          "api_key": {
+            "description": "The key, in this one response and never again.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConnectStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "ConnectStarted": {
+        "description": "A connection waiting for a person's yes.",
+        "properties": {
+          "device_code": {
+            "description": "Secret. Keep it, and collect the key with it.",
+            "type": "string"
+          },
+          "expires_in": {
+            "description": "Seconds until the request expires.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "interval": {
+            "description": "Seconds to wait between asking for the key.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "user_code": {
+            "description": "Shown to the person beside the request, so that they can compare.",
+            "type": "string"
+          },
+          "verification_uri": {
+            "description": "The page where a person can type `user_code`.",
+            "type": "string"
+          },
+          "verification_uri_complete": {
+            "description": "The same page with the code filled in. Give the person this link.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code",
+          "user_code",
+          "verification_uri",
+          "verification_uri_complete",
+          "expires_in",
+          "interval"
+        ],
+        "type": "object"
+      },
+      "ConnectStatus": {
+        "enum": [
+          "pending",
+          "approved",
+          "denied"
+        ],
+        "type": "string"
       },
       "Contact": {
         "properties": {
@@ -1617,6 +1706,30 @@
         ],
         "type": "object"
       },
+      "Data_ConnectResult": {
+        "description": "`{\"data\": …}`: one resource or one result.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConnectResult"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_ConnectStarted": {
+        "description": "`{\"data\": …}`: one resource or one result.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConnectStarted"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_ContactList": {
         "description": "`{\"data\": …}`: one resource or one result.",
         "properties": {
@@ -1995,12 +2108,12 @@
         ],
         "type": "object"
       },
-      "Data_Vec_MailboxMessage": {
+      "Data_Vec_MessageView": {
         "description": "`{\"data\": …}`: one resource or one result.",
         "properties": {
           "data": {
             "items": {
-              "$ref": "#/components/schemas/MailboxMessage"
+              "$ref": "#/components/schemas/MessageView"
             },
             "type": "array"
           }
@@ -2040,12 +2153,12 @@
         ],
         "type": "object"
       },
-      "Data_Vec_ThreadListEntry": {
+      "Data_Vec_ThreadView": {
         "description": "`{\"data\": …}`: one resource or one result.",
         "properties": {
           "data": {
             "items": {
-              "$ref": "#/components/schemas/ThreadListEntry"
+              "$ref": "#/components/schemas/ThreadView"
             },
             "type": "array"
           }
@@ -3552,7 +3665,7 @@
         "description": "A message leased to the caller. Acknowledge it with `lease_token` before\n`lease_expires_at`, or it returns to the queue. The token is in this\nresponse only, never inside `data` or in message lists.",
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/MailboxMessage"
+            "$ref": "#/components/schemas/MessageView"
           },
           "lease_expires_at": {
             "format": "date-time",
@@ -3951,6 +4064,26 @@
           "labels"
         ],
         "type": "object"
+      },
+      "MessageView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MailboxMessage"
+          },
+          {
+            "properties": {
+              "text_body_stripped": {
+                "description": "`text_body` without the earlier conversation quoted below the reply and\nwithout the signature: what the sender wrote this time. Null when\nnothing was taken out, so read `text_body` then.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        ],
+        "description": "A mailbox message as the API returns it."
       },
       "Newsletter": {
         "properties": {
@@ -5483,6 +5616,18 @@
         ],
         "type": "object"
       },
+      "StartConnectRequest": {
+        "properties": {
+          "name": {
+            "description": "What the agent calls itself, 1 to 120 characters. The person sees it\nwhen they decide, and the key gets it as its name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "SubAccount": {
         "description": "A sub-account: an account that draws its sending allowance from its\nparent's.",
         "properties": {
@@ -5866,7 +6011,7 @@
         ],
         "type": "object"
       },
-      "ThreadListEntry": {
+      "ThreadView": {
         "allOf": [
           {
             "$ref": "#/components/schemas/MailboxMessage"
@@ -5889,6 +6034,13 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "text_body_stripped": {
+                "description": "The newest message's `text_body` without the earlier conversation quoted\nbelow the reply and without the signature. Null when nothing was taken\nout, so read `text_body` then.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "unread_count": {
                 "format": "int64",
                 "type": "integer"
@@ -5904,7 +6056,7 @@
             "type": "object"
           }
         ],
-        "description": "One row of the thread list: the newest message in the thread, plus the\naggregates a client needs to render a conversation list without fetching\nevery thread. Serialises as the message object with the extra fields\nalongside, so existing consumers of `GET /threads` keep working."
+        "description": "A thread: its newest message, with what a list of conversations shows\nbeside it. The fields of [`ThreadListEntry`], named one by one because a\nflattened struct within a flattened struct has no exact schema."
       },
       "TimeseriesPoint": {
         "description": "One day of the timeseries. Only the metrics asked for in `metrics` are\npresent.",
@@ -8062,7 +8214,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_Vec_MailboxMessage"
+                  "$ref": "#/components/schemas/Data_Vec_MessageView"
                 }
               }
             },
@@ -8209,7 +8361,7 @@
     },
     "/v1/agent-mailboxes/{id}/messages/next": {
       "get": {
-        "description": "Blocks until a message is available or the timeout expires.\n\nOn success, acquires a lease on the oldest deliverable message. The lease\nhides the message from other pollers until the agent calls `/ack` or\n`/nack`, or until `lease_expires_at` passes (at which point the message\nreturns to the queue). A message that arrives, is nacked, or whose lease\nexpires while the request waits is returned to it. Returns 408 when no\nmessage became available before the timeout.\n\nResponse body:\n```json\n{ \"data\": <message>, \"lease_token\": \"uuid\", \"lease_expires_at\": \"...\" }\n```",
+        "description": "Blocks until a message is available or the timeout expires.\n\nOn success, acquires a lease on the oldest deliverable message. The lease\nhides the message from other pollers until the agent calls `/ack` or\n`/nack`, or until `lease_expires_at` passes (at which point the message\nreturns to the queue). A message that arrives, is nacked, or whose lease\nexpires while the request waits is returned to it. Returns 408 when no\nmessage became available before the timeout.\n\n`thread_id`, `from`, `subject` and `to` narrow which message is taken, all\nof them together. Other messages stay in the queue as they are.\n\nResponse body:\n```json\n{ \"data\": <message>, \"lease_token\": \"uuid\", \"lease_expires_at\": \"...\" }\n```",
         "operationId": "wait_for_next_message",
         "parameters": [
           {
@@ -8223,6 +8375,7 @@
             }
           },
           {
+            "description": "Seconds to wait for a message, 0 to 60. Default 30.",
             "in": "query",
             "name": "timeout",
             "required": false,
@@ -8231,6 +8384,55 @@
               "minimum": 0,
               "type": [
                 "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Only a message of this thread, such as the answer to one you sent.",
+            "in": "query",
+            "name": "thread_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Only a message whose From header or envelope sender contains this,\nin any case. The sender writes the From header, display name included:\nbefore you trust a match, check that `dmarc_result` is `pass` and that\nthe address in `from_header` is the one you expect.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Only a message whose subject contains this, in any case.",
+            "in": "query",
+            "name": "subject",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Only a message sent to an address that contains this, in any case,\nsuch as a `+tag`.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
                 "null"
               ]
             }
@@ -8276,6 +8478,16 @@
               }
             },
             "description": "No message became available before the timeout (code NO_MESSAGE)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A filter is empty, longer than 255 characters or not a valid thread id"
           }
         },
         "security": [
@@ -8357,7 +8569,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_Vec_MailboxMessage"
+                  "$ref": "#/components/schemas/Data_Vec_MessageView"
                 }
               }
             },
@@ -8942,7 +9154,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_Vec_ThreadListEntry"
+                  "$ref": "#/components/schemas/Data_Vec_ThreadView"
                 }
               }
             },
@@ -9035,7 +9247,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_Vec_MailboxMessage"
+                  "$ref": "#/components/schemas/Data_Vec_MessageView"
                 }
               }
             },
@@ -10161,6 +10373,136 @@
         "summary": "Get the current account's subscription status.",
         "tags": [
           "Billing"
+        ]
+      }
+    },
+    "/v1/connect": {
+      "post": {
+        "description": "Ask a person for an API key. For an AI agent that has none: give the person\n`verification_uri_complete`, then collect the key from\n`POST /v1/connect/token`. The person signs in, or creates a free account,\nand sees the name you give here. The key can only read and write in agent\nmailboxes.",
+        "operationId": "start_connect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartConnectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ConnectStarted"
+                }
+              }
+            },
+            "description": "Waiting for the person"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The name is empty, too long or has characters a name cannot have"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many requests from this address"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Connecting is temporarily unavailable"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "POST /v1/connect",
+        "tags": [
+          "API Keys"
+        ]
+      }
+    },
+    "/v1/connect/token": {
+      "post": {
+        "description": "Collect the API key a person approved. Answers `pending` until they decide.\nThe key is in one response only, so store it at once: a second request with\nthe same `device_code` gets 404.",
+        "operationId": "collect_connect_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectConnectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ConnectResult"
+                }
+              }
+            },
+            "description": "Where the request stands, with the key once it is approved"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request expired, or its key was already collected. Start again"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many requests from this address"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Connecting is temporarily unavailable"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "POST /v1/connect/token",
+        "tags": [
+          "API Keys"
         ]
       }
     },
