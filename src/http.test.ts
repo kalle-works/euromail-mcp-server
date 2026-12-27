@@ -1,0 +1,200 @@
+import { after, before, beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { hostedConfig, hostedServer } from "./http.js";
+import { offeredTools } from "./tools.js";
+
+const RESOURCE = "https://mcp.example/mcp";
+const READ = ["mailbox:read", "emails:read"];
+const ALL = [...READ, "mailbox:write", "emails:send"];
+
+const listen = async (server: Server): Promise<string> => {
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+};
+
+interface Seen {
+  method: string;
+  path: string;
+  authorization?: string;
+  forwardedFor?: string;
+}
+
+describe("the hosted server", () => {
+  let seen: Seen[] = [];
+  let connection: { status: number; body: unknown };
+  const api = createServer((req, res) => {
+    seen.push({
+      method: req.method!,
+      path: req.url!,
+      authorization: req.headers.authorization,
+      forwardedFor: req.headers["x-forwarded-for"]?.toString(),
+    });
+    const answer = req.url === "/oauth/connection" ? connection : { status: 200, body: { data: [{ address: "a@b.example" }] } };
+    res.writeHead(answer.status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(answer.body));
+  });
+  let server: Server;
+  let base: string;
+
+  before(async () => {
+    const apiUrl = await listen(api);
+    server = hostedServer({ resource: new URL(RESOURCE), apiUrl, issuer: "https://api.example" });
+    base = await listen(server);
+  });
+  after(() => {
+    server.closeAllConnections();
+    server.close();
+    api.closeAllConnections();
+    api.close();
+  });
+  beforeEach(() => {
+    seen = [];
+    connection = { status: 200, body: { resource: RESOURCE, scopes: ALL } };
+  });
+
+  const connect = async (token = "em_oat_mine") => {
+    const client = new Client({ name: "test", version: "1" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${token}`, "X-Forwarded-For": "203.0.113.7" } },
+      })
+    );
+    return client;
+  };
+  const post = (headers: Record<string, string>) =>
+    fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+
+  it("calls the API as the app, with the caller's address", async () => {
+    const client = await connect();
+    const result = await client.callTool({ name: "list_mailboxes", arguments: {} });
+    assert.match(JSON.stringify(result.content), /a@b\.example/);
+    const call = seen.find((s) => s.path.startsWith("/v1/"));
+    assert.deepEqual(call, {
+      method: "GET",
+      path: "/v1/agent-mailboxes",
+      authorization: "Bearer em_oat_mine",
+      forwardedFor: "203.0.113.7",
+    });
+    await client.close();
+  });
+
+  it("offers what the person allowed", async () => {
+    let client = await connect();
+    const all = (await client.listTools()).tools;
+    await client.close();
+    connection.body = { resource: RESOURCE, scopes: READ };
+    client = await connect();
+    const read = (await client.listTools()).tools;
+    assert.match(client.getInstructions() ?? "", /allowed reading only/);
+    const refused = await client.callTool({ name: "send_email", arguments: {} }).then(
+      (r) => r.isError === true,
+      () => true
+    );
+    assert.ok(refused);
+    await client.close();
+
+    assert.ok(all.some((t) => t.name === "send_email"));
+    assert.ok(all.every((t) => !/delete|cancel|domain|connect_account|validate/.test(t.name)));
+    assert.ok(read.length > 0 && read.length < all.length);
+    assert.ok(read.every((t) => t.annotations?.readOnlyHint));
+    assert.deepEqual(read[0]._meta?.securitySchemes, [{ type: "oauth2", scopes: READ }]);
+    assert.ok(!seen.some((s) => s.method === "POST"), "nothing was sent");
+  });
+
+  it("serves apps of the 2025 specification without a session", async () => {
+    const res = await post({ Authorization: "Bearer em_oat_mine", "MCP-Protocol-Version": "2025-06-18" });
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /list_mailboxes/);
+  });
+
+  it("sends an app without a good token to sign in", async () => {
+    const unsigned = await post({});
+    assert.equal(unsigned.status, 401);
+    const challenge = unsigned.headers.get("www-authenticate")!;
+    assert.match(challenge, /resource_metadata="https:\/\/mcp\.example\/\.well-known\/oauth-protected-resource\/mcp"/);
+    assert.match(challenge, /scope="mailbox:read emails:read mailbox:write emails:send"/);
+    assert.doesNotMatch(challenge, /error=/);
+
+    assert.equal((await post({ Authorization: "Bearer em_live_somebodys-key" })).status, 401);
+    assert.equal(seen.length, 0, "an API key is not sent on");
+
+    connection = { status: 401, body: {} };
+    const ended = await post({ Authorization: "Bearer em_oat_old" });
+    assert.equal(ended.status, 401);
+    assert.match(ended.headers.get("www-authenticate")!, /error="invalid_token"/);
+
+    connection = { status: 200, body: { resource: "https://other.example/mcp", scopes: ALL } };
+    assert.equal((await post({ Authorization: "Bearer em_oat_other" })).status, 401, "a token for another server");
+  });
+
+  it("does not send the person to sign in again when the API is down", async () => {
+    connection = { status: 503, body: {} };
+    assert.equal((await post({ Authorization: "Bearer em_oat_mine" })).status, 503);
+  });
+
+  it("tells apps where to sign in", async () => {
+    for (const path of ["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"]) {
+      const res = await fetch(base + path);
+      assert.equal(res.headers.get("access-control-allow-origin"), "*");
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body.resource, RESOURCE);
+      assert.deepEqual(body.authorization_servers, ["https://api.example"]);
+    }
+    assert.equal((await fetch(`${base}/health`)).status, 200);
+    assert.equal((await fetch(`${base}/other`)).status, 404);
+    const preflight = await fetch(`${base}/mcp`, { method: "OPTIONS" });
+    assert.equal(preflight.status, 204);
+  });
+
+  it("refuses to start without its addresses", () => {
+    assert.throws(() => hostedConfig({ MCP_URL: RESOURCE }), /EUROMAIL_ISSUER_URL/);
+    assert.throws(() => hostedConfig({ EUROMAIL_ISSUER_URL: "https://api.example" }), /MCP_URL/);
+  });
+});
+
+/**
+ * The API opens these routes to a connected app and no others:
+ * crates/euromail-common/src/oauth/access.rs in euromail.dev. A tool outside
+ * them would be offered and then refused.
+ */
+describe("the tools of the hosted server", () => {
+  const MAILBOX = "/agent-mailboxes/ID";
+  const read = [
+    "GET /emails",
+    "GET /emails/ID",
+    "GET /agent-mailboxes",
+    `GET ${MAILBOX}/messages`,
+    `GET ${MAILBOX}/messages/search`,
+    `GET ${MAILBOX}/messages/ID/attachments`,
+    `GET ${MAILBOX}/threads`,
+    `GET ${MAILBOX}/threads/ID`,
+  ];
+  const write = [
+    `GET ${MAILBOX}/messages/next`,
+    "POST /agent-mailboxes",
+    `POST ${MAILBOX}/messages`,
+    `POST ${MAILBOX}/messages/ID/ack`,
+    `POST ${MAILBOX}/messages/ID/nack`,
+    `POST ${MAILBOX}/messages/ID/reply`,
+    `POST ${MAILBOX}/threads/ID/reply`,
+    "POST /emails",
+    "POST /emails/batch",
+  ];
+  const routes = (readOnly: boolean) =>
+    offeredTools({ hosted: true, readOnly })
+      .map((def) => def.request({ id: "ID", mailbox_id: "ID", message_id: "ID", thread_id: "ID" }))
+      .map((req) => `${req.method} ${req.path}`)
+      .sort();
+
+  it("call only what the API opens to a connected app", () => {
+    assert.deepEqual(routes(true), [...read].sort());
+    assert.deepEqual(routes(false), [...read, ...write].sort());
+  });
+});

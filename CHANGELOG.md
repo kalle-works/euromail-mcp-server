@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-27
+
+### Added
+
+- Support for the 2026-07-28 version of the MCP specification. Clients of earlier versions work as before.
+- A server for the network, in `src/http.ts`, which EuroMail runs for apps that a person signs in to. It offers the mailbox and email tools, reading only unless the person allows sending, and none that deletes. The npm package starts the local server as before.
+
 ## [1.8.0] - 2026-12-27
 
 ### Added
