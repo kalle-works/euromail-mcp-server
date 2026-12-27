@@ -346,7 +346,9 @@ export const tools: ToolDef[] = [
   tool({
     name: "add_domain",
     effect: "add",
-    description: "Register a sender domain. Returns the DNS records to configure.",
+    description:
+      "Register a domain and get the DNS records to publish for sending. Once they are published, call verify_domain. " +
+      "To receive mail at the domain too, call update_domain with inbound_enabled: true.",
     inputSchema: { domain: z.string().describe("Domain name, e.g. yourdomain.com") },
     request: (args) => ({ method: "POST", path: "/domains", body: args }),
   }),
@@ -367,9 +369,71 @@ export const tools: ToolDef[] = [
   tool({
     name: "verify_domain",
     effect: "add",
-    description: "Trigger DNS verification for a domain whose records are configured.",
+    description:
+      "Check a domain's DNS records now and say what is wrong with each. Sending needs dkim and return_path; " +
+      "receiving needs mx, and inbound_enabled on the domain (update_domain).",
     inputSchema: id("Domain"),
     request: ({ id }) => ({ method: "POST", path: `/domains/${seg(id)}/verify` }),
+  }),
+  tool({
+    name: "update_domain",
+    effect: "change",
+    description:
+      "Change a domain's settings. Settings you omit stay as they are. To receive mail at the domain: set inbound_enabled to true, " +
+      "publish the MX records returned in inbound_dns_records, call verify_domain until its mx check passes, then add an address " +
+      "with create_inbound_route or create_mailbox. Those MX records take over all mail to the domain, so if it already receives " +
+      "mail elsewhere (Google Workspace, Microsoft 365), ask the user first or use a subdomain.",
+    inputSchema: {
+      ...id("Domain"),
+      inbound_enabled: z
+        .boolean()
+        .optional()
+        .describe("Receive mail at this domain. Turning it off makes EuroMail refuse new mail to it."),
+      require_tls: z
+        .boolean()
+        .optional()
+        .describe("Never send this domain's mail unencrypted; a message to a server without TLS then fails"),
+      open_tracking: z.boolean().nullable().optional().describe("Track opens. null follows the account's setting."),
+      click_tracking: z.boolean().nullable().optional().describe("Track link clicks. null follows the account's setting."),
+    },
+    request: ({ id, ...body }) => ({ method: "PATCH", path: `/domains/${seg(id)}`, body }),
+  }),
+  tool({
+    name: "update_sending_subdomain",
+    effect: "change",
+    description:
+      "Change the subdomain a domain sends from (em by default). Returns new DNS records. The old ones no longer count: " +
+      "the domain can't send until the new ones are published and verify_domain passes.",
+    inputSchema: {
+      ...id("Domain"),
+      sending_subdomain: z.string().describe("The label alone, e.g. send for send.yourdomain.com"),
+    },
+    request: ({ id, ...body }) => ({ method: "PUT", path: `/domains/${seg(id)}/sending-subdomain`, body }),
+  }),
+  tool({
+    name: "set_tracking_domain",
+    effect: "change",
+    description:
+      "Use your own hostname in tracked links. Publish a CNAME from it to the returned cname_target, then call verify_tracking_domain.",
+    inputSchema: {
+      ...id("Domain"),
+      tracking_domain: z.string().describe("Full hostname, e.g. track.yourdomain.com"),
+    },
+    request: ({ id, ...body }) => ({ method: "PUT", path: `/domains/${seg(id)}/tracking-domain`, body }),
+  }),
+  tool({
+    name: "verify_tracking_domain",
+    effect: "add",
+    description: "Check the CNAME of a domain's tracking domain now.",
+    inputSchema: id("Domain"),
+    request: ({ id }) => ({ method: "POST", path: `/domains/${seg(id)}/verify-tracking` }),
+  }),
+  tool({
+    name: "remove_tracking_domain",
+    effect: "delete",
+    description: "Stop using a domain's own tracking hostname. Tracked links in new mail use EuroMail's. Keep the CNAME while mail already sent links to it.",
+    inputSchema: id("Domain"),
+    request: ({ id }) => ({ method: "DELETE", path: `/domains/${seg(id)}/tracking-domain` }),
   }),
   tool({
     name: "delete_domain",

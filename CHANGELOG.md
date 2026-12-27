@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-27
+
+### Added
+
+- `update_domain`: turn receiving mail on or off for a domain and get the MX records to publish. Also sets `require_tls` and open and click tracking.
+- `update_sending_subdomain`, `set_tracking_domain`, `verify_tracking_domain` and `remove_tracking_domain`.
+
+### Changed
+
+- `add_domain` and `verify_domain` say what comes next, so an assistant can take a domain from registration to receiving mail.
+
 ## [1.5.0] - 2026-12-25
 
 ### Added

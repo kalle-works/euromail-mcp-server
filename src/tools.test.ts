@@ -342,6 +342,22 @@ describe("annotations and read-only mode", () => {
   });
 });
 
+describe("domain settings", () => {
+  it("update_domain sends only the settings given, null included, and returns the MX records", async () => {
+    const id = "6f1c1b6e-0000-4000-8000-00000000000a";
+    const records = [{ type: "MX", host: "example.com", value: "mail1.euromail.dev", priority: 10 }];
+    const { requests, text } = await callOverMcp(
+      "update_domain",
+      { id, inbound_enabled: true, click_tracking: null },
+      () => ({ data: { id, inbound_enabled: true }, inbound_dns_records: records })
+    );
+    assert.deepEqual(requests, [
+      { method: "PATCH", path: `/domains/${id}`, body: { inbound_enabled: true, click_tracking: null } },
+    ]);
+    assert.match(text, /mail1\.euromail\.dev/);
+  });
+});
+
 /** Calls a tool through a real MCP server, recording the API requests it makes. */
 async function callOverMcp(
   name: string,
