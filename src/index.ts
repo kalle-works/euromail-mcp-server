@@ -7,12 +7,12 @@
  * Protocol (stdio transport).
  */
 
-import { readFileSync } from "node:fs";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { EuromailClient } from "./client.js";
 import { Connection, registerConnect, savedKey } from "./connect.js";
 import { chosenGroups, instructionsFor, readOnlyMode, registerTools, type Offer } from "./tools.js";
+import { version } from "./version.js";
 
 let client: EuromailClient;
 let offer: Offer;
@@ -32,13 +32,10 @@ try {
   process.exit(1);
 }
 
-const { version } = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url), "utf8")
-) as { version: string };
-
-const server = new McpServer({ name: "euromail", version }, { instructions: instructionsFor(offer) });
-registerTools(server, client, offer);
-if (canConnect) registerConnect(server, new Connection(client));
-
-await server.connect(new StdioServerTransport());
+serveStdio(() => {
+  const server = new McpServer({ name: "euromail", version }, { instructions: instructionsFor(offer) });
+  registerTools(server, client, offer);
+  if (canConnect) registerConnect(server, new Connection(client));
+  return server;
+});
 console.error("EuroMail MCP server running on stdio" + (offer.readOnly ? " (read-only)" : ""));

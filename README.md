@@ -198,6 +198,17 @@ With `--guide`, the check also makes sure the [MCP guide](https://euromail.dev/d
 
 Releases publish to npm from CI when the version in `package.json` changes, using npm trusted publishing.
 
+### The hosted server
+
+`src/http.ts` serves the same tools over HTTP for apps that a person signs in to, such as Claude and ChatGPT on the web. It keeps no data and no key: every request carries the app's own access token, and the [API](https://euromail.dev/docs/) says what the token may do. EuroMail runs it from the image that CI pushes to `ghcr.io/kalle-works/euromail-mcp-server` for each new version.
+
+| Variable | |
+|---|---|
+| `MCP_URL` | The address people give their app, ending in `/mcp` |
+| `EUROMAIL_ISSUER_URL` | The API's public address, where apps get their tokens |
+| `EUROMAIL_API_URL` | The API's address inside the network, if it differs |
+| `PORT` | Default 3002 |
+
 ## License
 
 MIT

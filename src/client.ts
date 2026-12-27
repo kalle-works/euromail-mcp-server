@@ -39,14 +39,17 @@ export class EuromailClient {
   private readonly baseUrl: string;
   private apiKey: string;
 
-  /** `savedKey` is the key of an earlier connection, for when the environment has none. */
-  constructor(env: NodeJS.ProcessEnv = process.env, savedKey = "") {
+  /**
+   * `savedKey` is the key of an earlier connection, for when the environment has none.
+   * `caller` is for the hosted server, which calls the API for someone else from inside its network.
+   */
+  constructor(env: NodeJS.ProcessEnv = process.env, savedKey = "", private readonly caller?: { forwardedFor?: string }) {
     this.apiKey = env.EUROMAIL_API_KEY || savedKey;
     this.baseUrl = (env.EUROMAIL_API_URL || DEFAULT_BASE_URL).replace(/\/+$/, "");
 
     const url = new URL(this.baseUrl);
     const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
-    if (url.protocol !== "https:" && !local) {
+    if (url.protocol !== "https:" && !local && !caller) {
       throw new Error(
         `EUROMAIL_API_URL must use https (got ${url.protocol}//${url.host}); the API key travels with every request.`
       );
@@ -96,6 +99,7 @@ export class EuromailClient {
       "User-Agent": "euromail-mcp-server",
     };
     if (!req.withoutKey) headers.Authorization = `Bearer ${this.apiKey}`;
+    if (this.caller?.forwardedFor) headers["X-Forwarded-For"] = this.caller.forwardedFor;
     if (req.body !== undefined) headers["Content-Type"] = "application/json";
 
     try {
