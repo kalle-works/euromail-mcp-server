@@ -76,7 +76,7 @@ The descriptions of all 70 tools take up a good part of a model's context, and a
 claude mcp add euromail --env EUROMAIL_API_KEY=em_live_your_key_here --env EUROMAIL_TOOLS=mailboxes -- npx -y @euromail/mcp-server
 ```
 
-The groups are `mailboxes`, `emails`, `templates`, `domains`, `webhooks`, `suppressions`, `contacts`, `analytics`, `dead_letters`, `inbound` and `account`. Separate several with commas. Like read-only mode, this hides tools and does not limit the key.
+The groups are `mailboxes`, `emails`, `templates`, `domains`, `webhooks`, `suppressions`, `contacts`, `analytics`, `dead-letters`, `inbound` and `account`. Separate several with commas. Like read-only mode, this hides tools and does not limit the key.
 
 ## Tools
 

@@ -360,7 +360,7 @@ describe("tool groups", () => {
     const areas: Record<string, string> = {
       "agent-mailboxes": "mailboxes",
       "contact-lists": "contacts",
-      "dead-letters": "dead_letters",
+      "dead-letters": "dead-letters",
       "inbound-routes": "inbound",
       validate: "emails",
       "audit-logs": "account",

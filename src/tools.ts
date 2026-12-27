@@ -1132,7 +1132,7 @@ const GROUPS: Record<string, RegExp> = {
   suppressions: /_suppressions?$/,
   contacts: /_contact(s|_lists?)?$/,
   analytics: /analytics/,
-  dead_letters: /_dead_letters?$/,
+  "dead-letters": /_dead_letters?$/,
   inbound: /_inbound_/,
   account: /^(get_account|list_audit_logs|list_billing_plans|get_subscription)$/,
 };
