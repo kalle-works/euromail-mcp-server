@@ -2,7 +2,17 @@
 
 An [MCP](https://modelcontextprotocol.io) server for the [EuroMail](https://euromail.dev) email API. It lets an AI assistant send email, check delivery status, and manage domains, templates, webhooks, contact lists and agent mailboxes. The server calls the EuroMail API over HTTPS, and EuroMail stores your mail in Finland. Whatever the assistant reads or writes through these tools also goes to the AI model it runs on, so choose one your data rules allow.
 
-Requires Node.js 22 or newer.
+## Without installing: the hosted server
+
+Give Claude, ChatGPT or another app this address and sign in:
+
+```text
+https://mcp.euromail.dev/mcp
+```
+
+It has the mailbox and email tools. You choose whether the app may only read or also send, and it can delete nothing. The [guide](https://euromail.dev/docs/guides/mcp-server/) has the steps for each app.
+
+The rest of this page is about the package, which runs on your computer and has all the tools. It requires Node.js 22 or newer.
 
 ## Setup
 
