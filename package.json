@@ -1,6 +1,6 @@
 {
   "name": "@euromail/mcp-server",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "mcpName": "io.github.kalle-works/euromail",
   "description": "Email inbox for AI agents: an MCP server that gives an agent its own address to receive, read, reply to and send email. Hosted in Finland. Also covers the rest of the EuroMail email API.",
   "type": "module",

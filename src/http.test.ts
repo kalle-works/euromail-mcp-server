@@ -1,7 +1,7 @@
 import { after, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer, request, type Server } from "node:http";
+import { connect as connectSocket, type AddressInfo } from "node:net";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { hostedConfig, hostedServer, MAX_BODY_BYTES } from "./http.js";
 import { offeredTools } from "./tools.js";
@@ -26,6 +26,8 @@ describe("the hosted server", () => {
   let seen: Seen[] = [];
   let connection: { status: number; body: unknown };
   let v1Status = 200;
+  /** Tokens that belong to another account than the one in `connection`. */
+  let accounts: Record<string, string> = {};
   const api = createServer((req, res) => {
     seen.push({
       method: req.method!,
@@ -33,7 +35,9 @@ describe("the hosted server", () => {
       authorization: req.headers.authorization,
       forwardedFor: req.headers["x-forwarded-for"]?.toString(),
     });
-    const answer = req.url === "/oauth/connection" ? connection : { status: v1Status, body: { data: [{ address: "a@b.example" }] } };
+    const account = accounts[req.headers.authorization ?? ""];
+    const known = account ? { status: 200, body: { resource: RESOURCE, scopes: ALL, account } } : connection;
+    const answer = req.url === "/oauth/connection" ? known : { status: v1Status, body: { data: [{ address: "a@b.example" }] } };
     res.writeHead(answer.status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(answer.body));
   });
@@ -54,7 +58,8 @@ describe("the hosted server", () => {
   beforeEach(() => {
     seen = [];
     v1Status = 200;
-    connection = { status: 200, body: { resource: RESOURCE, scopes: ALL } };
+    accounts = {};
+    connection = { status: 200, body: { resource: RESOURCE, scopes: ALL, account: "mine" } };
   });
 
   const connect = async (token = "em_oat_mine") => {
@@ -150,12 +155,68 @@ describe("the hosted server", () => {
   it("holds only so many large requests at once, and recovers", async () => {
     const large = toolCall({ filler: "x".repeat(MAX_BODY_BYTES - 1000) });
     const flood = Array.from({ length: 40 }, () => post(mine, large).then((r) => r.status, () => 503));
+    accounts["Bearer em_oat_other"] = "other";
     const other = post({ ...mine, Authorization: "Bearer em_oat_other" }, toolCall());
     const statuses = await Promise.all(flood);
     assert.equal((await other).status, 200, "another app is served meanwhile");
     assert.ok(statuses.includes(200) && statuses.includes(503), String(statuses));
     assert.ok(statuses.every((s) => s === 200 || s === 503), String(statuses));
     for (let i = 0; i < 15; i++) assert.equal((await post(mine, large)).status, 200);
+  });
+
+  /** Announces a body and sends only `sent` of it. Resolves with the answer's status. */
+  const stall = (token: string, sent: string, announced = MAX_BODY_BYTES) => {
+    const { hostname, port } = new URL(base);
+    const headers = { "Content-Type": "application/json", "Content-Length": announced, Authorization: `Bearer ${token}` };
+    const req = request({ hostname, port, path: "/mcp", method: "POST", headers });
+    const status = new Promise<number>((resolve) => {
+      req.on("response", (res) => resolve(res.resume().statusCode!));
+      req.on("error", () => resolve(0));
+    });
+    req.write(sent);
+    return { status, end: () => req.destroy() };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+  it("is not taken up by requests that announce much and send little", async () => {
+    const stalled = Array.from({ length: 12 }, (_, i) => stall(`em_oat_mine${i}`, "{"));
+    await settle();
+    accounts["Bearer em_oat_other"] = "other";
+    assert.equal((await post({ Authorization: "Bearer em_oat_other" }, toolCall())).status, 200);
+    assert.equal((await post(mine, toolCall())).status, 200);
+    const [first] = await Promise.all(stalled.map((s) => s.status));
+    assert.equal(first, 408, "a body that does not arrive is given up");
+  });
+
+  it("counts what a body in tiny pieces takes, not only its size", async () => {
+    const { hostname, port } = new URL(base);
+    const socket = connectSocket(Number(port), hostname);
+    const started = Date.now();
+    const closed = new Promise<void>((resolve) => socket.on("close", () => resolve()));
+    // The server may close before it has read everything, which loses its answer.
+    socket.resume().on("error", () => {});
+    socket.write("POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer em_oat_mine\r\nTransfer-Encoding: chunked\r\n\r\n");
+    for (let i = 0; i < 200 && !socket.destroyed; i++) {
+      const more = socket.write("1\r\nx\r\n".repeat(1000));
+      if (!more) await Promise.race([closed, new Promise((resolve) => socket.once("drain", resolve))]);
+    }
+    await closed;
+    assert.ok(Date.now() - started < 8000, "turned away for its cost, before the time a body has runs out");
+    assert.equal((await post(mine, toolCall())).status, 200);
+  });
+
+  it("gives one account one share, whatever number of tokens it has", async () => {
+    const nearly = "x".repeat(MAX_BODY_BYTES - 1000);
+    const stalled = Array.from({ length: 8 }, (_, i) => stall(`em_oat_mine${i}`, nearly));
+    const statuses = Promise.all(stalled.map((s) => s.status));
+    await settle();
+    accounts["Bearer em_oat_other"] = "other";
+    const large = toolCall({ filler: nearly });
+    assert.equal((await post({ Authorization: "Bearer em_oat_other" }, large)).status, 200);
+    stalled.forEach((s) => s.end());
+    assert.ok((await statuses).includes(503), "the rest of one account's requests are turned away");
+    await settle();
+    assert.equal((await post(mine, large)).status, 200, "the share is given back");
   });
 
   it("sends an app without a good token to sign in", async () => {

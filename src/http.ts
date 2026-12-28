@@ -21,10 +21,15 @@ export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 /**
  * What the bodies of all requests under way may add up to. A body takes several
  * times its size in memory once it is read, and stays until the answer is sent.
+ * Counted as it arrives, so that announcing a large one takes nothing.
  */
 const MAX_BODY_BYTES_TOGETHER = 6 * MAX_BODY_BYTES;
-/** One connection's share of that, so that no app takes it all from the others. */
+/** One account's share of that, so that nobody takes it all from the others. */
 const MAX_BODY_BYTES_EACH = 2 * MAX_BODY_BYTES;
+/** Counted for each piece a body arrives in, since a piece of one byte takes this much too. */
+const PIECE_BYTES = 512;
+/** How long a body may take to arrive. */
+const BODY_TIMEOUT_MS = 10_000;
 
 export interface HostedConfig {
   /** The address people give their app, which the tokens are made for. */
@@ -46,7 +51,7 @@ export function hostedConfig(env: NodeJS.ProcessEnv = process.env): HostedConfig
   return { resource: new URL(need("MCP_URL")), issuer, apiUrl: (env.EUROMAIL_API_URL || issuer).replace(/\/+$/, "") };
 }
 
-type Checked = { status: "ok"; scopes: string[] } | { status: "refused" } | { status: "unavailable" };
+type Checked = { status: "ok"; scopes: string[]; account: string } | { status: "refused" } | { status: "unavailable" };
 
 /** Asks the API what a token may do. Asked for every request, so a revoked connection ends at once. */
 async function check(config: HostedConfig, token: string, forwardedFor?: string): Promise<Checked> {
@@ -63,9 +68,9 @@ async function check(config: HostedConfig, token: string, forwardedFor?: string)
     });
     if (res.status === 401) return { status: "refused" };
     if (!res.ok) throw new Error(`the API answered ${res.status}`);
-    const { resource, scopes } = (await res.json()) as { resource: string; scopes: string[] };
+    const { resource, scopes, account } = (await res.json()) as { resource: string; scopes: string[]; account: string };
     // A token for another server must not work here.
-    return new URL(resource).href === config.resource.href ? { status: "ok", scopes } : { status: "refused" };
+    return new URL(resource).href === config.resource.href ? { status: "ok", scopes, account } : { status: "refused" };
   } catch (err) {
     console.error(`Could not check a token: ${err instanceof Error ? err.message : String(err)}`);
     return { status: "unavailable" };
@@ -81,16 +86,38 @@ function bearer(req: IncomingMessage): string {
   return /^bearer +(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? "";
 }
 
-/** The body, or `undefined` when it is over the limit. */
-async function readBody(req: IncomingMessage): Promise<string | undefined> {
+type Body =
+  | { status: "read"; text: string }
+  | { status: "too_large" }
+  | { status: "no_room" }
+  | { status: "too_slow" };
+
+/** Reads the body, asking `take` for room for each piece of it. */
+async function readBody(req: IncomingMessage, take: (bytes: number) => boolean): Promise<Body> {
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > MAX_BODY_BYTES) return undefined;
-    chunks.push(chunk);
+  let timer: NodeJS.Timeout | undefined;
+  const tooSlow = new Promise<"too_slow">((resolve) => {
+    timer = setTimeout(() => resolve("too_slow"), BODY_TIMEOUT_MS);
+  });
+  // Not `for await`, which would close the connection before we can answer.
+  const pieces = req.iterator({ destroyOnReturn: false }) as AsyncIterator<Buffer>;
+  try {
+    for (;;) {
+      const next = pieces.next();
+      // It fails when the connection closes after we stopped waiting for it.
+      next.catch(() => {});
+      const piece = await Promise.race([next, tooSlow]);
+      if (piece === "too_slow") return { status: "too_slow" };
+      if (piece.done) return { status: "read", text: Buffer.concat(chunks).toString("utf8") };
+      size += piece.value.length;
+      if (size > MAX_BODY_BYTES) return { status: "too_large" };
+      if (!take(piece.value.length + PIECE_BYTES)) return { status: "no_room" };
+      chunks.push(piece.value);
+    }
+  } finally {
+    clearTimeout(timer);
   }
-  return Buffer.concat(chunks).toString("utf8");
 }
 
 /** An error of JSON-RPC, for a request whose id we do not know. */
@@ -133,36 +160,42 @@ export function hostedServer(config: HostedConfig): Server {
   );
 
   let bytesUnderWay = 0;
-  const bytesByToken = new Map<string, number>();
+  const bytesByAccount = new Map<string, number>();
 
   /** Reads the body here, because the SDK would take a batch of any length and start a call for each entry. */
-  async function serve(req: IncomingMessage & { auth?: AuthInfo }, res: ServerResponse, token: string): Promise<void> {
+  async function serve(req: IncomingMessage & { auth?: AuthInfo }, res: ServerResponse, account: string): Promise<void> {
     if (req.method !== "POST") return mcp(req, res);
-    const announced = Number(req.headers["content-length"] ?? MAX_BODY_BYTES);
     const tooLarge = `The request is over ${MAX_BODY_BYTES / 1024 / 1024} MB.`;
-    if (!(announced <= MAX_BODY_BYTES)) return sendRpcError(res, 413, -32600, tooLarge);
-    const own = (bytesByToken.get(token) ?? 0) + announced;
-    if (own > MAX_BODY_BYTES_EACH || bytesUnderWay + announced > MAX_BODY_BYTES_TOGETHER) {
-      return send(res, 503, { error: "temporarily_unavailable" }, { "Retry-After": "2", Connection: "close" });
-    }
-    bytesUnderWay += announced;
-    bytesByToken.set(token, own);
+    if (Number(req.headers["content-length"] ?? 0) > MAX_BODY_BYTES) return sendRpcError(res, 413, -32600, tooLarge);
+    let taken = 0;
+    const take = (bytes: number): boolean => {
+      const own = (bytesByAccount.get(account) ?? 0) + bytes;
+      if (own > MAX_BODY_BYTES_EACH || bytesUnderWay + bytes > MAX_BODY_BYTES_TOGETHER) return false;
+      taken += bytes;
+      bytesUnderWay += bytes;
+      bytesByAccount.set(account, own);
+      return true;
+    };
     try {
-      const text = await readBody(req);
-      if (text === undefined) return sendRpcError(res, 413, -32600, tooLarge);
+      const read = await readBody(req, take);
+      if (read.status === "too_large") return sendRpcError(res, 413, -32600, tooLarge);
+      if (read.status === "too_slow") return sendRpcError(res, 408, -32600, "The request took too long to arrive.");
+      if (read.status === "no_room") {
+        return send(res, 503, { error: "temporarily_unavailable" }, { "Retry-After": "2", Connection: "close" });
+      }
       let body: unknown;
       try {
-        body = JSON.parse(text);
+        body = JSON.parse(read.text);
       } catch {
         return sendRpcError(res, 400, -32700, "The body is not valid JSON.");
       }
       if (Array.isArray(body)) return sendRpcError(res, 400, -32600, "Send one message at a time, not a batch.");
       await mcp(req, res, body);
     } finally {
-      bytesUnderWay -= announced;
-      const left = (bytesByToken.get(token) ?? 0) - announced;
-      if (left > 0) bytesByToken.set(token, left);
-      else bytesByToken.delete(token);
+      bytesUnderWay -= taken;
+      const left = (bytesByAccount.get(account) ?? 0) - taken;
+      if (left > 0) bytesByAccount.set(account, left);
+      else bytesByAccount.delete(account);
     }
   }
 
@@ -202,7 +235,7 @@ export function hostedServer(config: HostedConfig): Server {
       });
     }
     req.auth = { token, clientId: "", scopes: checked.scopes, resource: config.resource };
-    await serve(req, res, token);
+    await serve(req, res, checked.account);
   }
 
   const server = createServer((req, res) => {
@@ -212,7 +245,7 @@ export function hostedServer(config: HostedConfig): Server {
       else res.destroy();
     });
   });
-  // A body sent slowly holds its share of MAX_BODY_BYTES_TOGETHER until it ends.
+  server.headersTimeout = 10_000;
   server.requestTimeout = 30_000;
   return server;
 }
