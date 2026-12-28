@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { hostedConfig, hostedServer } from "./http.js";
+import { hostedConfig, hostedServer, MAX_BODY_BYTES } from "./http.js";
 import { offeredTools } from "./tools.js";
 
 const RESOURCE = "https://mcp.example/mcp";
@@ -25,6 +25,7 @@ interface Seen {
 describe("the hosted server", () => {
   let seen: Seen[] = [];
   let connection: { status: number; body: unknown };
+  let v1Status = 200;
   const api = createServer((req, res) => {
     seen.push({
       method: req.method!,
@@ -32,7 +33,7 @@ describe("the hosted server", () => {
       authorization: req.headers.authorization,
       forwardedFor: req.headers["x-forwarded-for"]?.toString(),
     });
-    const answer = req.url === "/oauth/connection" ? connection : { status: 200, body: { data: [{ address: "a@b.example" }] } };
+    const answer = req.url === "/oauth/connection" ? connection : { status: v1Status, body: { data: [{ address: "a@b.example" }] } };
     res.writeHead(answer.status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(answer.body));
   });
@@ -52,6 +53,7 @@ describe("the hosted server", () => {
   });
   beforeEach(() => {
     seen = [];
+    v1Status = 200;
     connection = { status: 200, body: { resource: RESOURCE, scopes: ALL } };
   });
 
@@ -64,11 +66,17 @@ describe("the hosted server", () => {
     );
     return client;
   };
-  const post = (headers: Record<string, string>) =>
+  const toolCall = (args: Record<string, unknown> = {}) => ({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "list_mailboxes", arguments: args },
+  });
+  const post = (headers: Record<string, string>, body: unknown = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) =>
     fetch(`${base}/mcp`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+      body: typeof body === "string" ? body : JSON.stringify(body),
     });
 
   it("calls the API as the app, with the caller's address", async () => {
@@ -112,6 +120,42 @@ describe("the hosted server", () => {
     const res = await post({ Authorization: "Bearer em_oat_mine", "MCP-Protocol-Version": "2025-06-18" });
     assert.equal(res.status, 200);
     assert.match(await res.text(), /list_mailboxes/);
+  });
+
+  const mine = { Authorization: "Bearer em_oat_mine", "MCP-Protocol-Version": "2025-06-18" };
+  const calls = () => seen.filter((s) => s.path.startsWith("/v1/")).length;
+
+  it("makes one call of one request", async () => {
+    assert.equal((await post(mine, Array.from({ length: 100 }, () => toolCall()))).status, 400);
+    assert.equal(calls(), 0);
+    v1Status = 429;
+    assert.equal((await post(mine, toolCall())).status, 200);
+    assert.equal(calls(), 1, "a throttled call is not sent again");
+  });
+
+  it("refuses what it cannot read", async () => {
+    assert.equal((await post(mine, "{")).status, 400);
+    assert.equal((await post(mine, "x".repeat(MAX_BODY_BYTES + 1))).status, 413);
+    const unannounced = new ReadableStream({
+      start(controller) {
+        for (let i = 0; i < 3; i++) controller.enqueue(new Uint8Array(1024 * 1024));
+        controller.close();
+      },
+    });
+    const init = { method: "POST", headers: mine, body: unannounced, duplex: "half" } as RequestInit;
+    const status = await fetch(`${base}/mcp`, init).then((r) => r.status, () => 413);
+    assert.equal(status, 413);
+  });
+
+  it("holds only so many large requests at once, and recovers", async () => {
+    const large = toolCall({ filler: "x".repeat(MAX_BODY_BYTES - 1000) });
+    const flood = Array.from({ length: 40 }, () => post(mine, large).then((r) => r.status, () => 503));
+    const other = post({ ...mine, Authorization: "Bearer em_oat_other" }, toolCall());
+    const statuses = await Promise.all(flood);
+    assert.equal((await other).status, 200, "another app is served meanwhile");
+    assert.ok(statuses.includes(200) && statuses.includes(503), String(statuses));
+    assert.ok(statuses.every((s) => s === 200 || s === 503), String(statuses));
+    for (let i = 0; i < 15; i++) assert.equal((await post(mine, large)).status, 200);
   });
 
   it("sends an app without a good token to sign in", async () => {

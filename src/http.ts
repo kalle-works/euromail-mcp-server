@@ -16,8 +16,15 @@ import { version } from "./version.js";
 const TOKEN_PREFIX = "em_oat_";
 const DOCS = "https://euromail.dev/docs/guides/mcp-server/";
 const CHECK_TIMEOUT_MS = 10_000;
-/** A batch with attachments. The API has its own, lower limits per email. */
-const MAX_BODY_BYTES = 30 * 1024 * 1024;
+/** As much as the API takes. */
+export const MAX_BODY_BYTES = 2 * 1024 * 1024;
+/**
+ * What the bodies of all requests under way may add up to. A body takes several
+ * times its size in memory once it is read, and stays until the answer is sent.
+ */
+const MAX_BODY_BYTES_TOGETHER = 6 * MAX_BODY_BYTES;
+/** One connection's share of that, so that no app takes it all from the others. */
+const MAX_BODY_BYTES_EACH = 2 * MAX_BODY_BYTES;
 
 export interface HostedConfig {
   /** The address people give their app, which the tokens are made for. */
@@ -74,6 +81,24 @@ function bearer(req: IncomingMessage): string {
   return /^bearer +(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? "";
 }
 
+/** The body, or `undefined` when it is over the limit. */
+async function readBody(req: IncomingMessage): Promise<string | undefined> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) return undefined;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** An error of JSON-RPC, for a request whose id we do not know. */
+function sendRpcError(res: ServerResponse, status: number, code: number, message: string): void {
+  // The rest of the body is not read, so the connection cannot be used again.
+  send(res, status, { jsonrpc: "2.0", id: null, error: { code, message } }, { Connection: "close" });
+}
+
 export function hostedServer(config: HostedConfig): Server {
   // RFC 9728 puts the document under the resource's path. Some apps ask at the root.
   const wellKnown = "/.well-known/oauth-protected-resource";
@@ -103,9 +128,43 @@ export function hostedServer(config: HostedConfig): Server {
         registerTools(server, client, offer);
         return server;
       },
-      { maxRequestBodySize: MAX_BODY_BYTES, onerror: (err) => console.error(`MCP request failed: ${err.name}`) }
+      { onerror: (err) => console.error(`MCP request failed: ${err.name}`) }
     )
   );
+
+  let bytesUnderWay = 0;
+  const bytesByToken = new Map<string, number>();
+
+  /** Reads the body here, because the SDK would take a batch of any length and start a call for each entry. */
+  async function serve(req: IncomingMessage & { auth?: AuthInfo }, res: ServerResponse, token: string): Promise<void> {
+    if (req.method !== "POST") return mcp(req, res);
+    const announced = Number(req.headers["content-length"] ?? MAX_BODY_BYTES);
+    const tooLarge = `The request is over ${MAX_BODY_BYTES / 1024 / 1024} MB.`;
+    if (!(announced <= MAX_BODY_BYTES)) return sendRpcError(res, 413, -32600, tooLarge);
+    const own = (bytesByToken.get(token) ?? 0) + announced;
+    if (own > MAX_BODY_BYTES_EACH || bytesUnderWay + announced > MAX_BODY_BYTES_TOGETHER) {
+      return send(res, 503, { error: "temporarily_unavailable" }, { "Retry-After": "2", Connection: "close" });
+    }
+    bytesUnderWay += announced;
+    bytesByToken.set(token, own);
+    try {
+      const text = await readBody(req);
+      if (text === undefined) return sendRpcError(res, 413, -32600, tooLarge);
+      let body: unknown;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        return sendRpcError(res, 400, -32700, "The body is not valid JSON.");
+      }
+      if (Array.isArray(body)) return sendRpcError(res, 400, -32600, "Send one message at a time, not a batch.");
+      await mcp(req, res, body);
+    } finally {
+      bytesUnderWay -= announced;
+      const left = (bytesByToken.get(token) ?? 0) - announced;
+      if (left > 0) bytesByToken.set(token, left);
+      else bytesByToken.delete(token);
+    }
+  }
 
   async function handle(req: IncomingMessage & { auth?: AuthInfo }, res: ServerResponse): Promise<void> {
     const path = (req.url ?? "/").split("?")[0];
@@ -143,14 +202,17 @@ export function hostedServer(config: HostedConfig): Server {
       });
     }
     req.auth = { token, clientId: "", scopes: checked.scopes, resource: config.resource };
-    await mcp(req, res);
+    await serve(req, res, token);
   }
 
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     handle(req, res).catch((err: unknown) => {
       console.error(`Request failed: ${err instanceof Error ? err.name : "unknown error"}`);
       if (!res.headersSent) send(res, 500, { error: "server_error" });
       else res.destroy();
     });
   });
+  // A body sent slowly holds its share of MAX_BODY_BYTES_TOGETHER until it ends.
+  server.requestTimeout = 30_000;
+  return server;
 }
