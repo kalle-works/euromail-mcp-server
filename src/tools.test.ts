@@ -146,12 +146,37 @@ describe("tool requests match the published OpenAPI document", () => {
     assert.equal(new Set(names).size, names.length);
   });
 
+  it("keeps inbound mail and mailbox attachment links separate from binary downloads", () => {
+    const download = spec.paths["/v1/inbound/{id}/attachments/{index}"]?.get;
+    assert.equal(download?.operationId, "download_attachment");
+    assert.equal(download.responses[200].content["application/octet-stream"]?.schema.format, "binary");
+
+    for (const [name, operation] of [
+      ["get_inbound_email", "get_inbound_email"],
+      ["list_message_attachments", "get_attachment_urls"],
+    ]) {
+      const def = tools.find((t) => t.name === name);
+      assert.ok(def, `no tool named ${name}`);
+      const req = build(def, true);
+      assert.equal(findOperation(req.method, `/v1${req.path}`)?.operationId, operation);
+    }
+  });
+
   for (const def of tools) {
     it(def.name, () => {
       const full = build(def, false);
       const path = `/v1${full.path}`;
       const op = findOperation(full.method, path);
       assert.ok(op, `${full.method} ${path} is not an operation in the API`);
+
+      // The client handles empty 204s, CSV exports and JSON, but not raw files.
+      const mediaType = full.response === "text" ? "text/csv" : "application/json";
+      const successes = Object.keys(op.responses).filter((code) => code.startsWith("2"));
+      assert.ok(successes.length, `${full.method} ${path} declares no successful response`);
+      for (const code of successes) {
+        if (code === "204") continue;
+        assert.ok(op.responses[code].content?.[mediaType], `${full.method} ${path}: ${code} must offer ${mediaType}`);
+      }
 
       const queryNames = new Set<string>(
         (op.parameters ?? []).filter((p: Schema) => p.in === "query").map((p: Schema) => p.name)
