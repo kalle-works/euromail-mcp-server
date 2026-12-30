@@ -276,6 +276,7 @@ describe("the tools of the hosted server", () => {
     "GET /emails/ID",
     "GET /agent-mailboxes",
     `GET ${MAILBOX}/messages`,
+    `GET ${MAILBOX}/messages/ID`,
     `GET ${MAILBOX}/messages/search`,
     `GET ${MAILBOX}/messages/ID/attachments`,
     `GET ${MAILBOX}/threads`,
@@ -283,11 +284,13 @@ describe("the tools of the hosted server", () => {
   ];
   const write = [
     `GET ${MAILBOX}/messages/next`,
+    "GET /senders",
     "POST /agent-mailboxes",
     `POST ${MAILBOX}/messages`,
     `POST ${MAILBOX}/messages/ID/ack`,
     `POST ${MAILBOX}/messages/ID/nack`,
     `POST ${MAILBOX}/messages/ID/reply`,
+    `POST ${MAILBOX}/messages/ID/forward`,
     `POST ${MAILBOX}/threads/ID/reply`,
     "POST /emails",
     "POST /emails/batch",
