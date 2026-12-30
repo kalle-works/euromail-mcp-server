@@ -92,7 +92,7 @@ Every tool also tells the client whether it only reads, changes or deletes somet
 
 ## Offering only some tools
 
-The descriptions of all 70 tools take up a good part of a model's context, and an agent that only handles its own mail needs 13 of them. Name the groups it should get:
+The descriptions of all 73 tools take up a good part of a model's context, and an agent that only handles its own mail needs 15 of them. Name the groups it should get:
 
 ```bash
 claude mcp add euromail --env EUROMAIL_API_KEY=em_live_your_key_here --env EUROMAIL_TOOLS=mailboxes -- npx -y @euromail/mcp-server
@@ -105,6 +105,7 @@ The groups are `mailboxes`, `emails`, `templates`, `domains`, `webhooks`, `suppr
 Every tool refuses a field it does not know and calls nothing, so a misspelled field is an error rather than a missing setting. The update tools keep the optional fields you leave out; pass `null` to clear a text field.
 
 ### Emails
+- `list_senders`: the mailboxes and verified domains you can send from
 - `send_email`: send one email, with a body or a template
 - `send_batch_emails`: send up to 500 emails in one request
 - `get_email`: get an email and its delivery status
@@ -157,8 +158,13 @@ An assistant can set up a domain from start to finish, apart from publishing the
 - `read_mailbox_messages`, `search_mailbox`, `list_mailbox_threads`
 - `get_mailbox_thread`: read one conversation, received and sent
 - `list_message_attachments`: files attached to a message, with download links
+- `get_mailbox_message`: read one message in full, with everyone it was sent to
 - `get_next_message`, `ack_message`, `nack_message`: work through new mail one message at a time
-- `reply_to_message`, `reply_to_thread`, `send_mailbox_message`
+- `reply_to_message`, `reply_to_thread`: answer the sender, or with `reply_all` everyone
+- `forward_message`: send a message on to someone else, with its files and your own words above it
+- `send_mailbox_message`: write a new message
+
+All four sending tools take `cc`, `bcc` and `attachments`.
 
 An assistant that answers mail should take each message with `get_next_message`, reply, and then call `ack_message` with the `lease_token` it got. No other `get_next_message` call gets that message for 5 minutes, and an acknowledged message does not come back. If the assistant fails halfway, the message returns to the queue. `read_mailbox_messages` only looks: it never marks a message read.
 
@@ -166,7 +172,7 @@ To wait for one message, such as a confirmation or the answer to a message it se
 
 Tools that return received mail leave out the HTML body and raw headers and cut long bodies: to 1,000 characters each in a list, and to 20,000 when they return one message. A cut message says so in `truncated`. An HTML-only message comes as text in `text_from_html`, where each link's address follows its text in brackets. Two inputs change this: `max_body_chars` (up to 200,000), and `include_source`, which also returns the HTML body, raw headers and every other stored field. The HTML body is cut to `max_body_chars` as well.
 
-The three send tools take an optional idempotency key, as in this `reply_to_message` call:
+These four tools also take an optional idempotency key, as in this `reply_to_message` call:
 
 ```json
 {

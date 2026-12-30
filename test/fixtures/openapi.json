@@ -1874,6 +1874,18 @@
         ],
         "type": "object"
       },
+      "Data_MessageView": {
+        "description": "`{\"data\": …}`: one resource or one result.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MessageView"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_Newsletter": {
         "description": "`{\"data\": …}`: one resource or one result.",
         "properties": {
@@ -1939,6 +1951,18 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/SendEmailResponse"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_Senders": {
+        "description": "`{\"data\": …}`: one resource or one result.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Senders"
           }
         },
         "required": [
@@ -3276,6 +3300,64 @@
         ],
         "type": "object"
       },
+      "ForwardRequest": {
+        "properties": {
+          "attachments": {
+            "description": "More files to attach.",
+            "items": {
+              "$ref": "#/components/schemas/AttachmentRequest"
+            },
+            "type": "array"
+          },
+          "bcc": {
+            "description": "Recipients the others do not see.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cc": {
+            "description": "Additional recipients.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "html_body": {
+            "description": "Your own words as HTML.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "idempotency_key": {
+            "description": "Optional idempotency key, at most 255 bytes. The same request again\nwith the same key from the same mailbox within 7 days sends nothing\nand returns the original message. The same key with a different\nrequest, on any send route of the mailbox, is refused with 409.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "include_attachments": {
+            "description": "Whether the message's files go along (default true). When one of them\nwas not kept, the forward is refused with 422 unless this is false.",
+            "type": "boolean"
+          },
+          "text_body": {
+            "description": "Your own words, placed above the forwarded message.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "Recipient address, bare or `Name <address>`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to"
+        ],
+        "type": "object"
+      },
       "ImportSuppressionsRequest": {
         "properties": {
           "emails": {
@@ -3805,6 +3887,12 @@
           "attachments_stored": {
             "type": "boolean"
           },
+          "cc_header": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "classification": {
             "type": [
               "string",
@@ -4034,6 +4122,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "to_header": {
+            "description": "The To and Cc headers of a received message. Null on outbound rows and\non messages received before they were recorded.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5221,6 +5316,27 @@
       },
       "ReplyRequest": {
         "properties": {
+          "attachments": {
+            "description": "Files to attach.",
+            "items": {
+              "$ref": "#/components/schemas/AttachmentRequest"
+            },
+            "type": "array"
+          },
+          "bcc": {
+            "description": "Recipients the others do not see.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cc": {
+            "description": "Additional recipients.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "html_body": {
             "type": [
               "string",
@@ -5228,11 +5344,15 @@
             ]
           },
           "idempotency_key": {
-            "description": "Optional idempotency key, at most 255 bytes. The same request again\nwith the same key from the same mailbox within 7 days sends nothing\nand returns the original message, its thread included. For a reply\nthe request is the message or thread the path names plus `text_body`\nand `html_body`; the recipient and subject taken from the answered\nmessage are not part of it, so a retry still matches after the other\nside writes again. The same key with a different request, on any send\nroute of the mailbox, is refused with 409.",
+            "description": "Optional idempotency key, at most 255 bytes. The same request again\nwith the same key from the same mailbox within 7 days sends nothing\nand returns the original message, its thread included. For a reply\nthe request is the message or thread the path names plus every other\nfield given here; the recipients and subject taken from the answered\nmessage are not part of it, so a retry still matches after the other\nside writes again. The same key with a different request, on any send\nroute of the mailbox, is refused with 409.",
             "type": [
               "string",
               "null"
             ]
+          },
+          "reply_all": {
+            "description": "Also answer everyone else the message was sent to: the other\naddresses in its To, Cc and Reply-To get the reply as Cc, this mailbox\nleft out. Refused with 422 for a message that has neither a To nor a Cc\nrecorded, such as one received before they were.",
+            "type": "boolean"
           },
           "text_body": {
             "type": [
@@ -5442,6 +5562,20 @@
       },
       "SendMessageRequest": {
         "properties": {
+          "attachments": {
+            "description": "Files to attach.",
+            "items": {
+              "$ref": "#/components/schemas/AttachmentRequest"
+            },
+            "type": "array"
+          },
+          "bcc": {
+            "description": "Recipients the others do not see.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "cc": {
             "description": "Additional recipients.",
             "items": {
@@ -5456,7 +5590,7 @@
             ]
           },
           "idempotency_key": {
-            "description": "Optional idempotency key, at most 255 bytes. The same request again\nwith the same key from the same mailbox within 7 days sends nothing\nand returns the original message, its thread included. The request is\n`to`, `cc`, `subject`, `text_body`, `html_body` and `thread_id`; the\nsame key with a different request, on any send route of the mailbox,\nis refused with 409.",
+            "description": "Optional idempotency key, at most 255 bytes. The same request again\nwith the same key from the same mailbox within 7 days sends nothing\nand returns the original message, its thread included. The request is\nevery other field; the same key with a different request, on any send\nroute of the mailbox, is refused with 409.",
             "type": [
               "string",
               "null"
@@ -5487,6 +5621,52 @@
         "required": [
           "to",
           "subject"
+        ],
+        "type": "object"
+      },
+      "SenderMailbox": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "address"
+        ],
+        "type": "object"
+      },
+      "Senders": {
+        "description": "Where the caller can send mail from.",
+        "properties": {
+          "domains": {
+            "description": "Verified domains. `POST /v1/emails` sends from any address on them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mailboxes": {
+            "description": "Mailboxes. Mail sent from one is kept in its conversations, and\nanswers arrive there.",
+            "items": {
+              "$ref": "#/components/schemas/SenderMailbox"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "mailboxes",
+          "domains"
         ],
         "type": "object"
       },
@@ -5689,6 +5869,7 @@
         "description": "The account's plan, subscription and what the plan allows.",
         "properties": {
           "billing_email": {
+            "description": "The address chosen for invoices and receipts. Null when they go to the\naccount's own address.",
             "type": [
               "string",
               "null"
@@ -8676,6 +8857,73 @@
         "tags": [
           "Agent Mailboxes"
         ]
+      },
+      "get": {
+        "description": "One message in full. Reading it does not mark it read.",
+        "operationId": "get_agent_mailbox_message",
+        "parameters": [
+          {
+            "description": "Mailbox id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Message id",
+            "in": "path",
+            "name": "msg_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_MessageView"
+                }
+              }
+            },
+            "description": "The message"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Mailbox or message not found"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "GET /v1/agent-mailboxes/:id/messages/:msg_id",
+        "tags": [
+          "Agent Mailboxes"
+        ]
       }
     },
     "/v1/agent-mailboxes/{id}/messages/{msg_id}/ack": {
@@ -8824,6 +9072,125 @@
           }
         ],
         "summary": "GET /v1/agent-mailboxes/:id/messages/:msg_id/attachments",
+        "tags": [
+          "Agent Mailboxes"
+        ]
+      }
+    },
+    "/v1/agent-mailboxes/{id}/messages/{msg_id}/forward": {
+      "post": {
+        "description": "Send a received message on to someone else, with its files and your own\nwords above it. The forward opens a thread of its own, so an answer to it\nnever mixes with the conversation the message came from.",
+        "operationId": "forward_agent_mailbox_message",
+        "parameters": [
+          {
+            "description": "Mailbox id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Id of the received message to forward",
+            "in": "path",
+            "name": "msg_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForwardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_OutboundMessage"
+                }
+              }
+            },
+            "description": "Forward enqueued for delivery in a new thread. With an idempotency_key already used from this mailbox, the original message"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Mailbox or message not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "idempotency_key is already used by an email this mailbox did not send, or was already used for a different message from this mailbox"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The message was sent from this mailbox, one of its files was not kept or may not be sent (code ATTACHMENT_REFUSED), a recipient is invalid, or idempotency_key is over 255 bytes"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Per-mailbox send rate limit exceeded (30/minute)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A file could not be read or scanned; nothing was sent, so try again"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "POST /v1/agent-mailboxes/:id/messages/:msg_id/forward",
         "tags": [
           "Agent Mailboxes"
         ]
@@ -13781,6 +14148,53 @@
         "summary": "GET /v1/operations/:id - Get a single operation",
         "tags": [
           "Operations"
+        ]
+      }
+    },
+    "/v1/senders": {
+      "get": {
+        "description": "The addresses this key can send from: the account's mailboxes, for a key\nwith `mailbox:write`, and its verified domains, for one with `emails:send`.\nA mailbox on a domain that is not verified yet is left out. An app that was\nconnected before its approval page mentioned domain names gets none.",
+        "operationId": "list_senders",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Senders"
+                }
+              }
+            },
+            "description": "Mailboxes and domains the key can send from"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The key has neither mailbox:write nor emails:send"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "GET /v1/senders",
+        "tags": [
+          "Emails"
         ]
       }
     },

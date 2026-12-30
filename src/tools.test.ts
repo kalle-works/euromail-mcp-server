@@ -219,6 +219,11 @@ describe("agent mailbox sends", () => {
       args: { mailbox_id: "a0000000-0000-4000-8000-000000000001", to: "a@example.com", subject: "Hello", text_body: "Hi" },
       path: "/agent-mailboxes/a0000000-0000-4000-8000-000000000001/messages",
     },
+    {
+      name: "forward_message",
+      args: { mailbox_id: "a0000000-0000-4000-8000-000000000001", message_id: "a0000000-0000-4000-8000-000000000002", to: "a@example.com" },
+      path: "/agent-mailboxes/a0000000-0000-4000-8000-000000000001/messages/a0000000-0000-4000-8000-000000000002/forward",
+    },
   ];
 
   for (const send of sends) {
@@ -233,6 +238,27 @@ describe("agent mailbox sends", () => {
       assert.ok(!("idempotency_key" in (unkeyed.body as object)), "body has an idempotency_key member");
     });
   }
+
+  it("a reply passes on reply_all, the copies and the files", () => {
+    const extra = {
+      reply_all: true,
+      cc: ["bob@example.com"],
+      bcc: ["eve@example.com"],
+      attachments: [{ filename: "a.txt", content: "aGk=", content_type: "text/plain" }],
+    };
+    for (const send of sends.filter((s) => s.name.startsWith("reply_to"))) {
+      assert.deepEqual(request(send.name, { ...send.args, ...extra }).body, { text_body: "Thanks", ...extra });
+    }
+  });
+
+  it("forward_message leaves the files to the API's default unless told", () => {
+    const { args } = sends.find((s) => s.name === "forward_message")!;
+    assert.deepEqual(request("forward_message", args).body, { to: "a@example.com" });
+    assert.deepEqual(request("forward_message", { ...args, include_attachments: false }).body, {
+      to: "a@example.com",
+      include_attachments: false,
+    });
+  });
 
   it("send_mailbox_message sends the recipients, subject, bodies and thread as given", () => {
     const req = request("send_mailbox_message", {
@@ -348,6 +374,7 @@ describe("annotations and read-only mode", () => {
     const senders = tools.filter((t) => t.effect === "send").map((t) => t.name);
     assert.deepEqual(senders.sort(), [
       "add_contacts", // a list can have a welcome email
+      "forward_message",
       "reply_to_message",
       "reply_to_thread",
       "retry_dead_letter",
@@ -365,7 +392,7 @@ describe("annotations and read-only mode", () => {
   it("read-only mode offers only tools that change nothing", async () => {
     const names = (await listed({ readOnly: true })).map((t) => t.name);
     assert.ok(names.includes("list_emails"));
-    assert.deepEqual(names, tools.filter((t) => t.effect === "read").map((t) => t.name));
+    assert.deepEqual(names, tools.filter((t) => t.effect === "read" && t.name !== "list_senders").map((t) => t.name));
     for (const name of ["send_email", "delete_domain", "update_template", "get_next_message"]) {
       assert.ok(!names.includes(name), name);
     }
@@ -388,6 +415,7 @@ describe("tool groups", () => {
       "dead-letters": "dead-letters",
       "inbound-routes": "inbound",
       validate: "emails",
+      senders: "emails",
       "audit-logs": "account",
       billing: "account",
     };
@@ -400,7 +428,7 @@ describe("tool groups", () => {
   });
 
   it("offer only the groups asked for, and everything when none is", () => {
-    assert.equal(names("mailboxes").length, 13);
+    assert.equal(names("mailboxes").length, 15);
     assert.deepEqual(names(" Suppressions , account ").length, 7);
     assert.equal(offeredTools({ groups: chosenGroups({}) }).length, tools.length);
     assert.equal(offeredTools({ groups: chosenGroups({ EUROMAIL_TOOLS: " , " }) }).length, tools.length);
@@ -660,7 +688,7 @@ describe("documentation", () => {
       const mentioned = new Set(
         [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]).filter((n) => !n.startsWith("euromail_"))
       );
-      const toolLike = [...mentioned].filter((n) => !["double_opt_in", "lease_token", "max_body_chars", "include_source", "text_from_html"].includes(n));
+      const toolLike = [...mentioned].filter((n) => !["double_opt_in", "reply_all", "lease_token", "max_body_chars", "include_source", "text_from_html"].includes(n));
       assert.deepEqual(
         names.filter((n) => !mentioned.has(n)),
         [],
