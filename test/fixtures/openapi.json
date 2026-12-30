@@ -820,11 +820,32 @@
           "cancel_url": {
             "type": "string"
           },
+          "company_name": {
+            "description": "The name of the business. Required with `tax_number`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "description": "The country where the buyer lives or the business is based, as a\ntwo-letter code. Required for the first purchase.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "plan": {
             "type": "string"
           },
           "success_url": {
             "type": "string"
+          },
+          "tax_number": {
+            "description": "The tax number of the business. Required when `country` is outside the\nEU, Norway, Iceland and Liechtenstein, where only businesses can buy.\nNot used inside that area, where checkout itself asks for a VAT number.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -10545,7 +10566,7 @@
     },
     "/v1/billing/checkout": {
       "post": {
-        "description": "The first period is charged at checkout; there is no trial. The plan's full\nsending allowance applies once that payment settles. `billing_period` is\n`monthly` (the default) or `annual`, and a plan with no annual price is\nrefused for `annual` rather than checked out monthly.",
+        "description": "The first period is charged at checkout; there is no trial. The plan's full\nsending allowance applies once that payment settles. `billing_period` is\n`monthly` (the default) or `annual`, and a plan with no annual price is\nrefused for `annual` rather than checked out monthly.\n\nPrivate customers can buy in the EU, Norway, Iceland and Liechtenstein.\nElsewhere paid plans are for businesses, so send `company_name` and\n`tax_number` along with `country`.",
         "operationId": "create_checkout",
         "requestBody": {
           "content": {
@@ -10596,7 +10617,7 @@
                 }
               }
             },
-            "description": "Unknown plan or billing_period"
+            "description": "Unknown plan or billing_period, no `country`, or a buyer outside the EU, Norway, Iceland and Liechtenstein without a business tax number"
           }
         },
         "security": [
