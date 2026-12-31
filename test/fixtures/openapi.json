@@ -5438,7 +5438,7 @@
             ]
           },
           "idempotency_key": {
-            "description": "Optional idempotency key. If provided, a duplicate send with the same\nkey (per account) returns the original email instead of creating a new one.\nAt most 255 bytes. A key starting with `euromail-mailbox-v1:` is\nrefused: that prefix is reserved for agent mailbox sends.",
+            "description": "Optional idempotency key. If provided, a duplicate send with the same\nkey (per account) returns the original email instead of creating a new one.\nAn empty or whitespace-only body key counts as omitted.\nAt most 255 bytes. A key starting with `euromail-mailbox-v1:` is\nrefused: that prefix is reserved for agent mailbox sends.",
             "type": [
               "string",
               "null"
