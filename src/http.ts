@@ -144,7 +144,11 @@ export function hostedServer(config: HostedConfig): Server {
     createMcpHandler(
       ({ authInfo, requestInfo }) => {
         if (!authInfo) throw new Error("A request came through without a token.");
-        const offer: Offer = { hosted: true, readOnly: !authInfo.scopes.includes("mailbox:write") };
+        const offer: Offer = {
+          hosted: true,
+          readOnly: !authInfo.scopes.includes("mailbox:write"),
+          supportOnly: authInfo.scopes.includes("platform:support-send"),
+        };
         const server = new McpServer(
           { name: "euromail", title: "EuroMail.dev", version },
           { instructions: instructionsFor(offer) }
