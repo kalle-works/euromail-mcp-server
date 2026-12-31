@@ -28,7 +28,8 @@ describe("the hosted server", () => {
   let v1Status = 200;
   /** Tokens that belong to another account than the one in `connection`. */
   let accounts: Record<string, string> = {};
-  const api = createServer((req, res) => {
+  let holdMine: (() => Promise<void>) | undefined;
+  const api = createServer(async (req, res) => {
     seen.push({
       method: req.method!,
       path: req.url!,
@@ -38,6 +39,9 @@ describe("the hosted server", () => {
     const account = accounts[req.headers.authorization ?? ""];
     const known = account ? { status: 200, body: { resource: RESOURCE, scopes: ALL, account } } : connection;
     const answer = req.url === "/oauth/connection" ? known : { status: v1Status, body: { data: [{ address: "a@b.example" }] } };
+    if (holdMine && req.url === "/v1/agent-mailboxes" && req.headers.authorization === "Bearer em_oat_mine") {
+      await holdMine();
+    }
     res.writeHead(answer.status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(answer.body));
   });
@@ -59,6 +63,7 @@ describe("the hosted server", () => {
     seen = [];
     v1Status = 200;
     accounts = {};
+    holdMine = undefined;
     connection = { status: 200, body: { resource: RESOURCE, scopes: ALL, account: "mine" } };
   });
 
@@ -153,14 +158,39 @@ describe("the hosted server", () => {
   });
 
   it("holds only so many large requests at once, and recovers", async () => {
-    const large = toolCall({ filler: "x".repeat(MAX_BODY_BYTES - 1000) });
-    const flood = Array.from({ length: 40 }, () => post(mine, large).then((r) => r.status, () => 503));
-    accounts["Bearer em_oat_other"] = "other";
-    const other = post({ ...mine, Authorization: "Bearer em_oat_other" }, toolCall());
-    const statuses = await Promise.all(flood);
-    assert.equal((await other).status, 200, "another app is served meanwhile");
-    assert.ok(statuses.includes(200) && statuses.includes(503), String(statuses));
-    assert.ok(statuses.every((s) => s === 200 || s === 503), String(statuses));
+    // Valid calls padded with JSON whitespace hold their body budget until the
+    // API answers. Explicitly hold two in flight rather than assuming a burst
+    // of requests overlaps on every machine.
+    const padded = (bytes: number) => JSON.stringify(toolCall()).padEnd(bytes, " ");
+    const large = padded(Math.floor(MAX_BODY_BYTES * 0.75));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let entered!: () => void;
+    const bothEntered = new Promise<void>((resolve) => { entered = resolve; });
+    let active = 0;
+    holdMine = () => {
+      if (++active === 2) entered();
+      return gate;
+    };
+    const held = [post(mine, large), post(mine, large)];
+    try {
+      await Promise.race([
+        bothEntered,
+        Promise.race(held).then((response) => {
+          throw new Error(`Request finished before both were in flight: ${response.status}`);
+        }),
+      ]);
+      // Two bodies use at least 3 MiB of this account's 4 MiB share. The
+      // third cannot fit, but the other account still has room.
+      assert.equal((await post(mine, large)).status, 503);
+      accounts["Bearer em_oat_other"] = "other";
+      assert.equal((await post({ ...mine, Authorization: "Bearer em_oat_other" }, toolCall())).status, 200);
+    } finally {
+      holdMine = undefined;
+      release();
+      const responses = await Promise.all(held);
+      assert.ok(responses.every((response) => response.status === 200));
+    }
     for (let i = 0; i < 15; i++) assert.equal((await post(mine, large)).status, 200);
   });
 

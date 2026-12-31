@@ -10566,7 +10566,7 @@
     },
     "/v1/billing/checkout": {
       "post": {
-        "description": "The first period is charged at checkout; there is no trial. The plan's full\nsending allowance applies once that payment settles. `billing_period` is\n`monthly` (the default) or `annual`, and a plan with no annual price is\nrefused for `annual` rather than checked out monthly.\n\nPrivate customers can buy in the EU, Norway, Iceland and Liechtenstein.\nElsewhere paid plans are for businesses, so send `company_name` and\n`tax_number` along with `country`.",
+        "description": "The first period is charged at checkout; there is no trial. The plan's full\nsending allowance applies once that payment settles. `billing_period` is\n`monthly` (the default) or `annual`, and a plan with no annual price is\nrefused for `annual` rather than checked out monthly.\n\nAn account that already pays for a plan gets the URL of a page that changes\nthat plan instead of starting a second subscription. A bigger plan starts at\nonce, and the page shows what is charged today with the unused time on the\nold plan taken off. A smaller plan starts when the paid period ends. `success_url` is used\nafter confirming, `cancel_url` after leaving the page.\n\nPrivate customers can buy in the EU, Norway, Iceland and Liechtenstein.\nElsewhere paid plans are for businesses, so send `company_name` and\n`tax_number` along with `country`.",
         "operationId": "create_checkout",
         "requestBody": {
           "content": {
@@ -10608,6 +10608,16 @@
               }
             },
             "description": "No billing access (an API key without `account:admin`, or a session below admin), or a sub-account, whose billing the parent manages"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account already has this plan and period, or its subscription can't be changed yet: it is cancelled, a smaller plan is already set to start, its last invoice is unpaid, or the account has withdrawn from it and it is being ended"
           },
           "422": {
             "content": {
