@@ -1244,6 +1244,8 @@ export interface Offer {
   canConnect?: boolean;
   /** The hosted server: only what the API opens to a connected app. */
   hosted?: boolean;
+  /** An admin explicitly allowed starting new mail from support only. */
+  supportOnly?: boolean;
 }
 
 /** The scopes of a connected app that may read, and of one that may also send. */
@@ -1256,13 +1258,27 @@ function forConnectedApp(def: ToolDef): boolean {
 }
 
 /** The tools a server with these settings offers. */
-export function offeredTools({ readOnly, groups, hosted }: Offer): ToolDef[] {
-  return tools.filter(
+export function offeredTools({ readOnly, groups, hosted, supportOnly }: Offer): ToolDef[] {
+  const available = tools.filter(
     (def) =>
       (!readOnly || (def.effect === "read" && !def.needsSend)) &&
       (!groups || groups.has(groupOf(def.name))) &&
       (!hosted || forConnectedApp(def))
   );
+  if (!supportOnly) return available;
+  // Never mutate the definitions shared with ordinary connections.
+  return available.flatMap((def): ToolDef[] => {
+    if (def.name === "list_senders") {
+      return [{ ...def, description: "Get the mailbox ID for support@euromail.dev." }];
+    }
+    if (def.name !== "send_mailbox_message") return [];
+    const { thread_id, ...inputSchema } = def.inputSchema;
+    return [{
+      ...def,
+      description: "Start a new message from support@euromail.dev with the mailbox ID from list_senders. Use the service desk for replies. Keep customer data out of ChatGPT.",
+      inputSchema,
+    }];
+  });
 }
 
 /**
@@ -1270,6 +1286,11 @@ export function offeredTools({ readOnly, groups, hosted }: Offer): ToolDef[] {
  * which no single description can say. Names only tools that are offered.
  */
 export function instructionsFor(offer: Offer): string {
+  if (offer.supportOnly) {
+    return offer.readOnly
+      ? "No tools are available on this connection."
+      : "Use list_senders to get the ID for support@euromail.dev. Send new mail only when the user asks. Use the service desk for replies. Keep customer data out of ChatGPT.";
+  }
   const offered = new Set(offeredTools(offer).map((def) => def.name));
   const parts = ["EuroMail sends and receives email."];
   if (offer.canConnect) {
@@ -1306,6 +1327,10 @@ export function instructionsFor(offer: Offer): string {
 
 export function registerTools(server: McpServer, client: EuromailClient, offer: Offer = {}): void {
   for (const def of offeredTools(offer)) {
+    // The internal restriction comes from the API, never from an OAuth scope request.
+    const scopes = offer.supportOnly
+      ? ["mailbox:write"]
+      : def.effect === "read" && !def.needsSend ? READ_SCOPES : ALL_SCOPES;
     server.registerTool(
       def.name,
       {
@@ -1315,7 +1340,7 @@ export function registerTools(server: McpServer, client: EuromailClient, offer: 
         annotations: annotationsFor(def),
         // ChatGPT reads here which tools need a sign-in, and for what.
         ...(offer.hosted && {
-          _meta: { securitySchemes: [{ type: "oauth2", scopes: def.effect === "read" && !def.needsSend ? READ_SCOPES : ALL_SCOPES }] },
+          _meta: { securitySchemes: [{ type: "oauth2", scopes }] },
         }),
       },
       (args: Record<string, unknown>) => runTool(def, client, args)

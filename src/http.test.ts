@@ -103,6 +103,49 @@ describe("the hosted server", () => {
     await client.close();
   });
 
+  it("offers only new support mail on the restricted ChatGPT connection", async () => {
+    connection.body = { resource: RESOURCE, scopes: ["mailbox:write", "platform:support-send"], account: "mine" };
+    const client = await connect();
+    try {
+      const offered = (await client.listTools()).tools;
+      assert.deepEqual(offered.map((t) => t.name).sort(), ["list_senders", "send_mailbox_message"]);
+      assert.match(client.getInstructions() ?? "", /support@euromail\.dev/);
+      for (const t of offered) {
+        assert.deepEqual(t._meta?.securitySchemes, [{ type: "oauth2", scopes: ["mailbox:write"] }]);
+      }
+      const send = offered.find((t) => t.name === "send_mailbox_message")!;
+      assert.equal(send.inputSchema.properties?.thread_id, undefined);
+      assert.equal(send.annotations?.destructiveHint, true);
+      const mailbox_id = "00000000-0000-4000-8000-000000000001";
+      const message = { mailbox_id, to: "new@example.com", subject: "Hello", text_body: "Hi" };
+      for (const call of [
+        { name: "list_mailboxes", arguments: {} },
+        { name: "send_mailbox_message", arguments: { ...message, thread_id: mailbox_id } },
+      ]) {
+        assert.ok(await client.callTool(call).then((r) => r.isError === true, () => true));
+      }
+      assert.equal(seen.some((r) => r.path.startsWith("/v1/")), false);
+      await client.callTool({ name: "list_senders", arguments: {} });
+      await client.callTool({ name: "send_mailbox_message", arguments: message });
+      assert.deepEqual(seen.filter((r) => r.path.startsWith("/v1/")).map((r) => [r.method, r.path]), [
+        ["GET", "/v1/senders"],
+        ["POST", `/v1/agent-mailboxes/${mailbox_id}/messages`],
+      ]);
+    } finally {
+      await client.close();
+    }
+    // A restricted request must not change the tools of the next connection.
+    connection.body = { resource: RESOURCE, scopes: ALL, account: "other" };
+    const ordinary = await connect();
+    try {
+      const tools = (await ordinary.listTools()).tools;
+      assert.ok(tools.some((t) => t.name === "list_mailboxes"));
+      assert.ok(tools.find((t) => t.name === "send_mailbox_message")?.inputSchema.properties?.thread_id);
+    } finally {
+      await ordinary.close();
+    }
+  });
+
   it("offers what the person allowed", async () => {
     let client = await connect();
     const all = (await client.listTools()).tools;
